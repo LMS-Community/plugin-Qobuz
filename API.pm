@@ -150,7 +150,9 @@ sub search {
 		my $results = shift;
 
 		if ( !$args->{_dontPreCache} ) {
-			$self->_precacheArtistPictures($results->{artists}->{items}) if $results && $results->{artists};
+			# only remember the pictures we got: looking up the missing ones is left to the menu code, for the artists
+			# it actually shows (see Plugin::_qobuzSearch and getArtistPicture)
+			$self->_precacheArtistPictures($results->{artists}->{items}, 1) if $results && $results->{artists};
 
 			$results->{albums}->{items} = _precacheAlbum($results->{albums}->{items}) if $results->{albums};
 
@@ -202,12 +204,13 @@ sub getLabel {
 	});
 }
 
+# $noLookup: only return a cached picture, don't queue an artist/get lookup for a missing one
 sub getArtistPicture {
-	my ($self, $artistId) = @_;
+	my ($self, $artistId, $noLookup) = @_;
 
 	my $url = $cache->get('artistpicture_' . $artistId) || '';
 
-	$self->_precacheArtistPictures([{ id => $artistId }]) unless $url;
+	$self->_precacheArtistPictures([{ id => $artistId }]) unless $url || $noLookup;
 
 	return $url;
 }
@@ -653,8 +656,10 @@ sub getCachedFileInfo {
 
 my @artistsToLookUp;
 my $artistLookup;
+# Remember the artists' pictures. Artists without a picture are looked up (one artist/get call each, in the
+# background) unless $noLookup is set.
 sub _precacheArtistPictures {
-	my ($self, $artists) = @_;
+	my ($self, $artists, $noLookup) = @_;
 
 	return unless $artists && ref $artists eq 'ARRAY';
 
@@ -663,7 +668,7 @@ sub _precacheArtistPictures {
 		if ($artist->{picture}) {
 			$cache->set($key, $artist->{picture}, -1);
 		}
-		elsif (!$cache->get($key)) {
+		elsif (!$noLookup && !$cache->get($key)) {
 			push @artistsToLookUp, $artist->{id};
 		}
 	}
