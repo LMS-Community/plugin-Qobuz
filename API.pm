@@ -684,8 +684,25 @@ sub _lookupArtistPicture {
 	}
 	else {
 		$artistLookup = 1;
-		$self->getArtist(sub { $self->_lookupArtistPicture() }, shift @artistsToLookUp);
+		$self->_getArtistPicture(sub { $self->_lookupArtistPicture() }, shift @artistsToLookUp);
 	}
+}
+
+# Only fetch the artist's picture. getArtist asks for the artist with up to QOBUZ_DEFAULT_LIMIT albums and pre-caches
+# all of them, which is a lot of work (and a slow response) when all we want is the picture for a menu icon.
+sub _getArtistPicture {
+	my ($self, $cb, $artistId) = @_;
+
+	$self->_get('artist/get', sub {
+		my $results = shift;
+
+		my $pic = $results && $results->{image} && Plugins::Qobuz::API::Common->getImageFromImagesHash($results->{image});
+		$self->_precacheArtistPictures([ { id => $artistId, picture => $pic } ]) if $pic;
+
+		$cb->() if $cb;
+	}, {
+		artist_id => $artistId,
+	});
 }
 
 sub _get {
