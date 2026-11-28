@@ -134,14 +134,16 @@ sub search {
 
 	main::INFOLOG && $log->info('Search : ' . $search);
 
-	my $key = uri_escape_utf8("search_${search}_${type}_") . ($args->{_dontPreCache} || 0);
+	# the page size is part of the key: callers can ask for fewer than QOBUZ_DEFAULT_LIMIT results
+	$args->{limit} ||= QOBUZ_DEFAULT_LIMIT;
+
+	my $key = uri_escape_utf8("search_${search}_${type}_") . ($args->{_dontPreCache} || 0) . '_' . $args->{limit};
 
 	if ( my $cached = $cache->get($key) ) {
 		$cb->($cached);
 		return;
 	}
 
-	$args->{limit} ||= QOBUZ_DEFAULT_LIMIT;
 	$args->{_ttl}  ||= QOBUZ_EDITORIAL_EXPIRY;
 	$args->{query} ||= $search;
 	$args->{type}  ||= $type if $type && $type =~ /(?:albums|artists|tracks|playlists)/;

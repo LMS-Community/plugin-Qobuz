@@ -4,6 +4,7 @@ use strict;
 use base qw(Slim::Plugin::OPMLBased);
 
 use JSON::XS qw(decode_json encode_json);
+use List::Util ();
 use Tie::RegexpHash;
 use POSIX qw(strftime);
 
@@ -22,6 +23,8 @@ use constant CAN_IMPORTER => (Slim::Utils::Versions->compareVersions($::VERSION,
 use constant CAN_LMS_CAN_WEBLINK => (Slim::Utils::Versions->compareVersions($::VERSION, '9.0.0') >= 0 && Slim::Utils::Misc->can('canFollowWeblinks') ? 1 : 0);
 use constant CLICOMMAND => 'qobuzquery';
 use constant MAX_RECENT => 30;
+# smallest page of search results we ask Qobuz for (see _searchPage)
+use constant SEARCH_PAGE_SIZE => 50;
 
 use constant ALBUM => '1';
 use constant EP => '2';
@@ -409,6 +412,34 @@ sub QobuzSearch {
 
 	$args ||= {};
 	$params->{search} ||= $args->{q};
+	my $type = lc($args->{type} || '');
+
+	_qobuzSearch($client, $cb, $params, $args, _searchPage($type, $params, $args));
+}
+
+# How many results to ask Qobuz for. We used to always ask for QOBUZ_DEFAULT_LIMIT (200) results per search type,
+# then decode, pre-cache and build menu items for all of them, even if the client only wanted to show a handful.
+# When the browser tells us which slice it needs (index/quantity, as XMLBrowser does for the last menu level),
+# only ask for that many results, rounded up to a multiple of SEARCH_PAGE_SIZE. The returned list always starts at
+# offset 0, so a longer page contains the shorter one: scrolling further asks for a larger page, and the item
+# indexes stay the same. Returns the limit and the number of items wanted, or nothing to keep the old behaviour
+# (searches across all types, searches filtered by artist, play/add all, slices beyond QOBUZ_DEFAULT_LIMIT).
+sub _searchPage {
+	my ($type, $params, $args) = @_;
+
+	return if !$type || $args->{artistId};
+	return unless defined $params->{index} && $params->{quantity};
+
+	my $wanted = $params->{index} + $params->{quantity};
+	my $limit  = SEARCH_PAGE_SIZE * int( ($wanted + SEARCH_PAGE_SIZE - 1) / SEARCH_PAGE_SIZE );
+
+	return if $limit >= Plugins::Qobuz::API::Common::QOBUZ_DEFAULT_LIMIT;
+	return ($limit, $wanted);
+}
+
+sub _qobuzSearch {
+	my ($client, $cb, $params, $args, $limit, $wanted) = @_;
+
 	my $type   = lc($args->{type} || '');
 	my $search = lc($params->{search});
 
@@ -471,14 +502,37 @@ sub QobuzSearch {
 			image => 'html/images/playlists.png',
 		} if scalar @$playlists;
 
+		my $total;
 		if (scalar @$items == 1) {
 			$items = $items->[0]->{items};
+
+			if ($limit) {
+				my $available = ($searchResult->{$type} && $searchResult->{$type}->{total}) || 0;
+
+				# Some results are filtered out above (not streamable, AI generated, empty playlists): if we're left
+				# with fewer items than requested while Qobuz has more, try again with a larger page.
+				if (scalar @$items < $wanted && $available > $limit) {
+					my $larger = $limit * 2;
+					_qobuzSearch($client, $cb, $params, $args,
+						$larger < Plugins::Qobuz::API::Common::QOBUZ_DEFAULT_LIMIT ? ($larger, $wanted) : ());
+					return;
+				}
+
+				# Tell the browser how many items there are, so it can ask for the next page. Like before, we never
+				# list more than QOBUZ_DEFAULT_LIMIT results. While there are more results we can only estimate: take
+				# the maximum and subtract what was filtered out of this page. The estimate is never lower than the
+				# real number of items (so every requested slice is complete), and it is exact on the last page.
+				$total = $available > $limit
+					? List::Util::min($available, Plugins::Qobuz::API::Common::QOBUZ_DEFAULT_LIMIT) - ($limit - scalar @$items)
+					: scalar @$items;
+			}
 		}
 
 		$cb->( {
-			items => $items
+			items => $items,
+			defined $total ? (total => $total) : (),
 		} );
-	}, $search, $type);
+	}, $search, $type, $limit ? { limit => $limit } : undef);
 }
 
 sub browseArtistMenu {
