@@ -423,11 +423,14 @@ sub QobuzSearch {
 # only ask for that many results, rounded up to a multiple of SEARCH_PAGE_SIZE. The returned list always starts at
 # offset 0, so a longer page contains the shorter one: scrolling further asks for a larger page, and the item
 # indexes stay the same. Returns the limit and the number of items wanted, or nothing to keep the old behaviour
-# (searches across all types, searches filtered by artist, play/add all, slices beyond QOBUZ_DEFAULT_LIMIT).
+# (searches across all types, play/add all, slices beyond QOBUZ_DEFAULT_LIMIT).
+# This includes the searches filtered by artist (the "Songs" and "Releases" items of an artist): results by other
+# artists are filtered out, and if that leaves fewer items than requested the search is repeated with a larger page
+# (see _qobuzSearch). The artist's songs used to cost ~1.9 s on a phone for 162 items when the client wanted 10.
 sub _searchPage {
 	my ($type, $params, $args) = @_;
 
-	return if !$type || $args->{artistId};
+	return if !$type;
 	return unless defined $params->{index} && $params->{quantity};
 
 	my $wanted = $params->{index} + $params->{quantity};
