@@ -94,6 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           PR_NUMBER=$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
             --head upstream-sync \
             --base qobuz-patches \
             --json number \
@@ -101,10 +102,12 @@ jobs:
 
           if [ -n "$PR_NUMBER" ]; then
             gh pr edit "$PR_NUMBER" \
+              --repo "$GITHUB_REPOSITORY" \
               --title "Upstream Qobuz updates" \
               --body "Synchronization of LMS-Community/plugin-Qobuz master into qobuz-patches. Please review and test before merging."
           else
             if ! gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
               --base qobuz-patches \
               --head upstream-sync \
               --title "Upstream Qobuz updates" \
