@@ -144,6 +144,7 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['qobuz', 'playalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz', 'addalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz','recentsearches'],[1, 0, 1, \&_recentSearchesCLI]);
+	Slim::Control::Request::addDispatch(['qobuz', 'trackdetails'], [0, 1, 1, \&cliTrackDetails]);
 
 	# "Local Artwork" requires LMS 7.8+, as it's using its imageproxy.
 	if (CAN_IMAGEPROXY) {
@@ -2335,6 +2336,93 @@ sub addRecentSearch {
 	$prefs->set( 'qobuz_recent_search', $list );
 	main::DEBUGLOG && $log->is_debug && $log->debug("--addRecentSearch");
 	return;
+}
+
+# qobuz trackdetails urls:<qobuz://..,qobuz://..> - duration and quality of tracks, from the cache only (no
+# request to Qobuz): what the "items" query leaves out of a menu's entries.
+use constant TRACK_DETAILS_MAX => 200;
+
+sub cliTrackDetails {
+	my $request = shift;
+
+	if ($request->isNotQuery([['qobuz'], ['trackdetails']])) {
+		$request->setStatusBadDispatch();
+		return;
+	}
+
+	my $client = $request->client();
+	my $maxRate = $client && $client->can('maxSupportedSamplerate') ? $client->maxSupportedSamplerate : undef;
+
+	my @urls = grep { $_ ne '' } map { s/^\s+|\s+$//gr } split /,/, ($request->getParam('urls') // '');
+	splice @urls, TRACK_DETAILS_MAX if @urls > TRACK_DETAILS_MAX;
+
+	my $i = 0;
+	foreach my $url (@urls) {
+		my $details = _trackDetails($url, $maxRate) || next;
+		$request->addResultLoop('tracks_loop', $i, $_, $details->{$_}) foreach sort keys %$details;
+		$i++;
+	}
+
+	$request->addResult('status', 'ok');
+	$request->addResult('count', $i);
+	$request->setStatusDone();
+}
+
+# { url, duration (s), samplesize (bits), samplerate (Hz), type (flc|mp3), bitrate (kbps, mp3 only) } of a qobuz://
+# URL as it will play with the preferred format; unknown fields are left out; undef if the track is not in the cache.
+# $maxRate: the highest sample rate the player supports (Hz), if known.
+sub _trackDetails {
+	my ($url, $maxRate) = @_;
+
+	return unless $url && $url =~ /^qobuz:/;
+	my ($id, $ext) = Plugins::Qobuz::ProtocolHandler->crackUrl($url);
+	return unless $id;
+
+	my $meta = $cache->get('trackInfo_' . $id);
+
+	# the format the track will be asked for, as API::getFileInfo does it
+	my $format = $prefs->get('preferredFormat') || QOBUZ_STREAMING_MP3;
+	$format = QOBUZ_STREAMING_MP3 if ($ext || '') =~ /mp3/i;
+
+	# what Qobuz returned when the track was played in that format: the real values
+	my $file = $cache->get("fileInfo_${id}_$format");
+
+	return unless ($meta && ref $meta eq 'HASH') || ($file && ref $file eq 'HASH');
+	$meta = {} unless $meta && ref $meta eq 'HASH';
+	$file = undef unless $file && ref $file eq 'HASH' && $file->{format_id};
+
+	my %details = (url => $url);
+	my $duration = $meta->{duration} || ($file && $file->{duration});
+	$details{duration} = $duration + 0 if $duration;
+
+	my ($bits, $kHz);
+	if ($file) {
+		$format = $file->{format_id};
+		($bits, $kHz) = ($file->{bit_depth}, $file->{sampling_rate});
+	}
+	elsif ($format >= QOBUZ_STREAMING_FLAC) {
+		($bits, $kHz) = ($meta->{maxBitDepth}, $meta->{maxSampleRate});
+		if ($bits && $kHz) {
+			if ($format == QOBUZ_STREAMING_FLAC || ($maxRate && $maxRate < 48_000)) {
+				($bits, $kHz) = (16, $kHz > 44.1 ? 44.1 : $kHz);
+			}
+			elsif ($format == QOBUZ_STREAMING_FLAC_HIRES || ($maxRate && $maxRate <= 96_000)) {
+				$kHz = 96 if $kHz > 96;
+			}
+		}
+	}
+
+	if ($format < QOBUZ_STREAMING_FLAC) {
+		$details{type} = 'mp3';
+		$details{bitrate} = 320;
+	}
+	else {
+		$details{type} = 'flc';
+		$details{samplesize} = $bits + 0 if $bits;
+		$details{samplerate} = int($kHz * 1000 + 0.5) if $kHz;
+	}
+
+	return \%details;
 }
 
 sub _recentSearchesCLI {
