@@ -146,6 +146,9 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['qobuz', 'addalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz','recentsearches'],[1, 0, 1, \&_recentSearchesCLI]);
 
+	# qobuz playlists, qobuz userplaylist ..., qobuz favorite ...
+	Plugins::Qobuz::Manage::init();
+
 	# "Local Artwork" requires LMS 7.8+, as it's using its imageproxy.
 	if (CAN_IMAGEPROXY) {
 		require Slim::Web::ImageProxy;

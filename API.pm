@@ -416,6 +416,7 @@ sub createFavorite {
 	my $params = {
 		_user_cache => 1,
 		_nocache => 1,
+		_errorDetails => 1,
 	};
 	foreach (keys %$args) {
 		$params->{$_} = $args->{$_};
@@ -437,6 +438,7 @@ sub deleteFavorite {
 	my $params = {
 		_user_cache => 1,
 		_nocache => 1,
+		_errorDetails => 1,
 	};
 	foreach (keys %$args) {
 		$params->{$_} = $args->{$_};
