@@ -453,7 +453,7 @@ sub deleteFavorite {
 }
 
 sub getUserPlaylists {
-	my ($self, $cb, $user, $limit) = @_;
+	my ($self, $cb, $user, $limit, $extraArgs) = @_;
 
 	my $sortPlaylists = $prefs->get('sortPlaylists') || 0;
 
@@ -473,6 +473,7 @@ sub getUserPlaylists {
 		_ttl     => QOBUZ_USER_DATA_EXPIRY,
 		_user_cache => 1,
 		_use_token => 1,
+		%{ $extraArgs || {} },
 	});
 }
 
@@ -504,7 +505,13 @@ sub getPlaylistTracks {
 		$tracks->{tracks}->{items} = _precacheTracks($tracks->{tracks}->{items});
 
 		$cb->($tracks);
-	},{
+	}, _playlistTracksParams($playlistId));
+}
+
+sub _playlistTracksParams {
+	my ($playlistId) = @_;
+
+	return {
 		playlist_id => $playlistId,
 		extra       => 'tracks',
 		limit       => QOBUZ_USERDATA_LIMIT,
@@ -513,7 +520,239 @@ sub getPlaylistTracks {
 		_limitKey   => 'tracks',
 		_ttl        => QOBUZ_USER_DATA_EXPIRY,
 		_use_token  => 1,
+	};
+}
+
+# --- Editing the user's playlists
+# Every callback gets Qobuz's response, or { status => 'error', code => ..., message => ... }.
+
+# track ids sent per playlist/addTracks call
+use constant PLAYLIST_ADD_BATCH => 50;
+
+# The playlist with all its tracks and their playlist_track_id (needed to remove or move tracks). Never cached.
+sub getPlaylist {
+	my ($self, $cb, $playlistId) = @_;
+
+	my $params = _playlistTracksParams($playlistId);
+	delete $params->{_ttl};
+	$params->{_nocache} = 1;
+	$params->{_errorDetails} = 1;
+
+	$self->_pagingGet('playlist/get', sub {
+		my $playlist = shift;
+		$cb->($playlist && ref $playlist eq 'HASH' && $playlist->{id} ? $playlist : _error($playlist));
+	}, $params);
+}
+
+sub createPlaylist {
+	my ($self, $cb, $args) = @_;
+
+	$self->_write('playlist/create', sub {
+		my $result = shift;
+		$self->_playlistChanged();
+		$cb->($result);
+	}, {
+		name => $args->{name},
+		_playlistFlags($args),
 	});
+}
+
+sub updatePlaylist {
+	my ($self, $cb, $args) = @_;
+
+	$self->_write('playlist/update', sub {
+		my $result = shift;
+		$self->_playlistChanged($args->{playlist_id});
+		$cb->($result);
+	}, {
+		playlist_id => $args->{playlist_id},
+		(defined $args->{name} ? (name => $args->{name}) : ()),
+		_playlistFlags($args),
+	});
+}
+
+sub deletePlaylist {
+	my ($self, $cb, $playlistId) = @_;
+
+	$self->_write('playlist/delete', sub {
+		my $result = shift;
+		$self->_playlistChanged($playlistId);
+		$cb->($result);
+	}, {
+		playlist_id => $playlistId,
+	});
+}
+
+# Unless $allowDuplicates, tracks already in the playlist are left out.
+sub addPlaylistTracks {
+	my ($self, $cb, $playlistId, $trackIds, $allowDuplicates) = @_;
+
+	return $cb->(_error(undef, 'no tracks')) unless $trackIds && @$trackIds;
+
+	# with no_duplicate=true Qobuz refuses the whole call (409) if any track is in the playlist already
+	if (!$allowDuplicates) {
+		return $self->getPlaylist(sub {
+			my $playlist = shift;
+			return $cb->($playlist) if ($playlist->{status} || '') eq 'error';
+
+			my %seen = map { ($_->{id} => 1) } @{ $playlist->{tracks}->{items} || [] };
+			my @new = grep { !$seen{$_}++ } @$trackIds;
+
+			return $cb->($playlist) unless @new;
+
+			$self->_addPlaylistTracks($cb, $playlistId, \@new, 0);
+		}, $playlistId);
+	}
+
+	$self->_addPlaylistTracks($cb, $playlistId, $trackIds, 1);
+}
+
+sub _addPlaylistTracks {
+	my ($self, $cb, $playlistId, $trackIds, $allowDuplicates) = @_;
+
+	my @ids = @$trackIds;
+	my @batches;
+	push @batches, [ splice @ids, 0, PLAYLIST_ADD_BATCH ] while @ids;
+
+	my $addBatch;
+	$addBatch = sub {
+		my $batch = shift @batches;
+
+		$self->_write('playlist/addTracks', sub {
+			my $result = shift;
+
+			# 409: a track was added meanwhile - nothing of this batch was added, but it's not an error
+			my $nothingAdded = !$allowDuplicates && ($result->{status} || '') eq 'error'
+				&& (($result->{code} || 0) == 409 || ($result->{message} || '') =~ /^409\b/);
+
+			if (@batches && ($result->{id} || $nothingAdded)) {
+				return $addBatch->();
+			}
+
+			undef $addBatch;
+			$self->_playlistChanged($playlistId);
+
+			return $self->getPlaylist($cb, $playlistId) if $nothingAdded;
+
+			$cb->($result);
+		}, {
+			playlist_id  => $playlistId,
+			track_ids    => join(',', @$batch),
+			no_duplicate => $allowDuplicates ? 'false' : 'true',
+		});
+	};
+
+	$addBatch->();
+}
+
+# $playlistTrackIds: the entries' playlist_track_id, not the track ids
+sub deletePlaylistTracks {
+	my ($self, $cb, $playlistId, $playlistTrackIds) = @_;
+
+	return $cb->(_error(undef, 'no tracks')) unless $playlistTrackIds && @$playlistTrackIds;
+
+	$self->_write('playlist/deleteTracks', sub {
+		my $result = shift;
+		$self->_playlistChanged($playlistId);
+		$cb->($result);
+	}, {
+		playlist_id        => $playlistId,
+		playlist_track_ids => join(',', @$playlistTrackIds),
+	});
+}
+
+# $insertBefore: position (from 1) of the entry the moved entries go before, count + 1 for the end
+sub movePlaylistTracks {
+	my ($self, $cb, $playlistId, $playlistTrackIds, $insertBefore) = @_;
+
+	return $cb->(_error(undef, 'no tracks')) unless $playlistTrackIds && @$playlistTrackIds;
+
+	$self->_write('playlist/updateTracksPosition', sub {
+		my $result = shift;
+		$self->_playlistChanged($playlistId);
+		$cb->($result);
+	}, {
+		playlist_id        => $playlistId,
+		playlist_track_ids => join(',', @$playlistTrackIds),
+		insert_before      => $insertBefore,
+	});
+}
+
+sub subscribePlaylist {
+	my ($self, $cb, $playlistId) = @_;
+
+	$self->_write('playlist/subscribe', sub {
+		my $result = shift;
+		$self->_playlistChanged();
+		$cb->($result);
+	}, { playlist_id => $playlistId });
+}
+
+sub unsubscribePlaylist {
+	my ($self, $cb, $playlistId) = @_;
+
+	$self->_write('playlist/unsubscribe', sub {
+		my $result = shift;
+		$self->_playlistChanged();
+		$cb->($result);
+	}, { playlist_id => $playlistId });
+}
+
+sub _playlistFlags {
+	my ($args) = @_;
+
+	my %flags;
+	$flags{description} = $args->{description} if defined $args->{description};
+
+	foreach (qw(is_public is_collaborative)) {
+		next unless defined $args->{$_} && $args->{$_} ne '';
+		$flags{$_} = $args->{$_} ? 'true' : 'false';
+	}
+
+	return %flags;
+}
+
+# drop the cached list of playlists, and the cached tracks of a changed playlist
+sub _playlistChanged {
+	my ($self, $playlistId) = @_;
+
+	$self->getUserPlaylists(sub {}, undef, undef, { _cacheAction => QOBUZ_DELETE_CACHE });
+
+	return unless $playlistId;
+
+	# the same pages getPlaylistTracks reads
+	for (my $offset = 0; $offset < QOBUZ_USERDATA_LIMIT; $offset += QOBUZ_LIMIT) {
+		my $params = _playlistTracksParams($playlistId);
+		$params->{limit} = QOBUZ_LIMIT;
+		$params->{offset} = $offset if $offset;
+		$params->{_cacheAction} = QOBUZ_DELETE_CACHE;
+		$self->_get('playlist/get', sub {}, $params);
+	}
+}
+
+sub _write {
+	my ($self, $url, $cb, $params) = @_;
+
+	$params ||= {};
+	$params->{_nocache}      = 1;
+	$params->{_use_token}    = 1;
+	$params->{_errorDetails} = 1;
+
+	$self->_get($url, sub {
+		my $result = shift;
+		$cb->($result && ref $result eq 'HASH' ? $result : _error($result));
+	}, $params);
+}
+
+sub _error {
+	my ($result, $message) = @_;
+
+	return $result if $result && ref $result eq 'HASH' && ($result->{status} || '') eq 'error';
+
+	return {
+		status  => 'error',
+		message => $message || 'no response from Qobuz',
+	};
 }
 
 sub getTags {
@@ -784,10 +1023,19 @@ sub _get {
 			$cb->($result);
 		},
 		sub {
-			my ($http, $error) = @_;
+			my ($http, $error, $response) = @_;
 
 			$log->warn("Error: $error");
 			main::DEBUGLOG && $log->is_debug && $log->debug(Data::Dump::dump($http));
+
+			# write calls want to know why Qobuz refused: its error responses come with a JSON body
+			if ($params->{_errorDetails}) {
+				my $result = $response ? eval { decode_json($response->content) } : undef;
+				$result = {} unless $result && ref $result eq 'HASH';
+				$result->{message} ||= $error;
+				$result->{status} = 'error';
+				return $cb->($result);
+			}
 
 			$cb->();
 		},
