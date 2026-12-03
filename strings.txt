@@ -642,3 +642,147 @@ PLUGIN_QOBUZ_IMPORT_WORKS_DESC
 	FR	Importer le tag Qobuz Work (œuvre)
 	NL	Qobuz Compositie-tag importeren
 	ES	Importar etiqueta de trabajo Qobuz
+
+PLUGIN_QOBUZ_PLAYLIST_CREATE
+	DE	Neue Playlist erstellen
+	EN	Create new playlist
+	FR	Créer une nouvelle playlist
+	IT	Crea una nuova playlist
+
+PLUGIN_QOBUZ_PLAYLIST_CREATE_FROM_QUEUE
+	DE	Playlist aus der aktuellen Wiedergabeliste erstellen
+	EN	Create playlist from the current queue
+	FR	Créer une playlist à partir de la file d'attente
+	IT	Crea una playlist dalla coda attuale
+
+PLUGIN_QOBUZ_PLAYLIST_NEW_WITH
+	DE	Neue Playlist…
+	EN	New playlist…
+	FR	Nouvelle playlist…
+	IT	Nuova playlist…
+
+PLUGIN_QOBUZ_PLAYLIST_MANAGE
+	DE	Playlist verwalten
+	EN	Manage playlist
+	FR	Gérer la playlist
+	IT	Gestisci la playlist
+
+PLUGIN_QOBUZ_PLAYLIST_RENAME
+	DE	Umbenennen
+	EN	Rename
+	FR	Renommer
+	IT	Rinomina
+
+PLUGIN_QOBUZ_PLAYLIST_DESCRIPTION
+	DE	Beschreibung ändern
+	EN	Change description
+	FR	Modifier la description
+	IT	Cambia la descrizione
+
+PLUGIN_QOBUZ_PLAYLIST_MAKE_PUBLIC
+	DE	Öffentlich machen
+	EN	Make public
+	FR	Rendre publique
+	IT	Rendi pubblica
+
+PLUGIN_QOBUZ_PLAYLIST_MAKE_PRIVATE
+	DE	Privat machen
+	EN	Make private
+	FR	Rendre privée
+	IT	Rendi privata
+
+PLUGIN_QOBUZ_PLAYLIST_ADD_QUEUE
+	DE	Aktuelle Wiedergabeliste hinzufügen
+	EN	Add the current queue
+	FR	Ajouter la file d'attente
+	IT	Aggiungi la coda attuale
+
+PLUGIN_QOBUZ_PLAYLIST_EDIT_TRACKS
+	DE	Titel bearbeiten
+	EN	Edit tracks
+	FR	Modifier les titres
+	IT	Modifica i brani
+
+PLUGIN_QOBUZ_PLAYLIST_REMOVE_TRACK
+	DE	Aus der Playlist entfernen
+	EN	Remove from playlist
+	FR	Retirer de la playlist
+	IT	Togli dalla playlist
+
+PLUGIN_QOBUZ_PLAYLIST_MOVE_TOP
+	DE	An den Anfang verschieben
+	EN	Move to top
+	FR	Déplacer au début
+	IT	Sposta in cima
+
+PLUGIN_QOBUZ_PLAYLIST_MOVE_UP
+	DE	Nach oben verschieben
+	EN	Move up
+	FR	Monter
+	IT	Sposta su
+
+PLUGIN_QOBUZ_PLAYLIST_MOVE_DOWN
+	DE	Nach unten verschieben
+	EN	Move down
+	FR	Descendre
+	IT	Sposta giù
+
+PLUGIN_QOBUZ_PLAYLIST_MOVE_BOTTOM
+	DE	Ans Ende verschieben
+	EN	Move to bottom
+	FR	Déplacer à la fin
+	IT	Sposta in fondo
+
+PLUGIN_QOBUZ_PLAYLIST_DELETE
+	DE	Playlist löschen
+	EN	Delete playlist
+	FR	Supprimer la playlist
+	IT	Cancella la playlist
+
+PLUGIN_QOBUZ_PLAYLIST_DELETE_CONFIRM
+	DE	Ja, "%s" löschen
+	EN	Yes, delete "%s"
+	FR	Oui, supprimer "%s"
+	IT	Sì, cancella "%s"
+
+PLUGIN_QOBUZ_PLAYLIST_FOLLOW
+	DE	Playlist folgen
+	EN	Follow playlist
+	FR	Suivre la playlist
+	IT	Segui la playlist
+
+PLUGIN_QOBUZ_PLAYLIST_UNFOLLOW
+	DE	Playlist nicht mehr folgen
+	EN	Unfollow playlist
+	FR	Ne plus suivre la playlist
+	IT	Smetti di seguire la playlist
+
+PLUGIN_QOBUZ_PLAYLIST_ADD_TO
+	DE	Zu einer Qobuz-Playlist hinzufügen
+	EN	Add to Qobuz playlist
+	FR	Ajouter à une playlist Qobuz
+	IT	Aggiungi a una playlist Qobuz
+
+PLUGIN_QOBUZ_PLAYLIST_ADD_ALBUM_TO
+	DE	Album zu einer Qobuz-Playlist hinzufügen
+	EN	Add Release to Qobuz playlist
+	FR	Ajouter l'album à une playlist Qobuz
+	IT	Aggiungi l'album a una playlist Qobuz
+
+PLUGIN_QOBUZ_PLAYLIST_EMPTY_QUEUE
+	DE	Keine Qobuz-Titel zum Hinzufügen
+	EN	No Qobuz tracks to add
+	FR	Aucun titre Qobuz à ajouter
+	IT	Nessun brano Qobuz da aggiungere
+
+PLUGIN_QOBUZ_PLAYLIST_DONE
+	DE	Erledigt
+	EN	Done
+	FR	Terminé
+	IT	Fatto
+
+PLUGIN_QOBUZ_PLAYLIST_ERROR
+	DE	Qobuz hat die Änderung abgelehnt: %s
+	EN	Qobuz refused the change: %s
+	FR	Qobuz a refusé la modification : %s
+	IT	Qobuz ha rifiutato la modifica: %s

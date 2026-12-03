@@ -16,6 +16,7 @@ use Scalar::Util qw(looks_like_number);
 
 use Plugins::Qobuz::API;
 use Plugins::Qobuz::API::Common;
+use Plugins::Qobuz::Manage;
 use Plugins::Qobuz::ProtocolHandler;
 
 use constant CAN_IMPORTER => (Slim::Utils::Versions->compareVersions($::VERSION, '8.0.0') >= 0);
@@ -144,6 +145,9 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['qobuz', 'playalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz', 'addalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz','recentsearches'],[1, 0, 1, \&_recentSearchesCLI]);
+
+	# qobuz playlists, qobuz userplaylist ..., qobuz favorite ...
+	Plugins::Qobuz::Manage::init();
 
 	# "Local Artwork" requires LMS 7.8+, as it's using its imageproxy.
 	if (CAN_IMAGEPROXY) {
@@ -1028,8 +1032,18 @@ sub QobuzDeleteFavorite {
 sub QobuzUserPlaylists {
 	my ($client, $cb, $params, $args) = @_;
 
-	getAPIHandler($client)->getUserPlaylists(sub {
-		_playlistCallback(shift, $cb, undef, $params->{isWeb});
+	my $api = getAPIHandler($client);
+
+	$api->getUserPlaylists(sub {
+		_playlistCallback(shift, sub {
+			my $result = shift;
+			# create a playlist, from scratch or from the current queue
+			unshift @{$result->{items}}, Plugins::Qobuz::Manage::userPlaylistsMenuItems($client);
+			$cb->($result);
+		}, undef, $params->{isWeb}, sub {
+			# the user's own playlists are shown even when empty (eg. just created)
+			Plugins::Qobuz::Manage::isOwner($api, shift);
+		});
 	});
 }
 
@@ -1078,12 +1092,12 @@ sub QobuzPublicPlaylists {
 }
 
 sub _playlistCallback {
-	my ($searchResult, $cb, $showOwner, $isWeb) = @_;
+	my ($searchResult, $cb, $showOwner, $isWeb, $keepEmpty) = @_;
 
 	my $playlists = [];
 
 	for my $playlist ( @{$searchResult->{playlists}->{items}} ) {
-		next if defined $playlist->{tracks_count} && !$playlist->{tracks_count};
+		next if defined $playlist->{tracks_count} && !$playlist->{tracks_count} && !($keepEmpty && $keepEmpty->($playlist));
 		push @$playlists, _playlistItem($playlist, $showOwner, $isWeb);
 	}
 
@@ -1420,6 +1434,8 @@ sub QobuzGetTracks {
 				nextWindow => 'parent'
 			};
 
+			push @$items, Plugins::Qobuz::Manage::addToPlaylistItem($client, { album_id => $albumId }, 'PLUGIN_QOBUZ_PLAYLIST_ADD_ALBUM_TO');
+
 			if (my $item = trackInfoMenuBooklet($client, undef, undef, $album)) {
 				push @$items, $item;
 			}
@@ -1613,9 +1629,15 @@ sub QobuzPlaylistGetTracks {
 			push @$tracks, _trackItem($client, $track, $params->{isWeb});
 		}
 
-		$cb->({
-			items => $tracks,
-		}, @_ );
+		# manage the playlist (own or collaborative), or follow/unfollow it
+		Plugins::Qobuz::Manage::playlistMenuItem($client, $playlist, sub {
+			my $item = shift;
+			push @$tracks, $item if $item;
+
+			$cb->({
+				items => $tracks,
+			});
+		});
 	}, $playlistId);
 }
 
@@ -1840,7 +1862,9 @@ sub trackInfoMenu {
 				name => cstring($client, 'PLUGIN_QOBUZ_MANAGE_FAVORITES'),
 				url  => \&QobuzManageFavorites,
 				passthrough => [$args],
-			} if keys %$args
+			} if keys %$args;
+
+			push @$items, Plugins::Qobuz::Manage::addToPlaylistItem($client, { track_ids => [ $trackId ] }) if $trackId;
 		}
 
 		if (my $item = trackInfoMenuPerformers($client, undef, undef, $remoteMeta)) {
