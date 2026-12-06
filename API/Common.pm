@@ -125,10 +125,11 @@ sub username {
 sub filterPlayables {
 	my ($class, $items) = @_;
 
-	return $items if $prefs->get('playSamples');
-
 	return [ grep {
-		!$_->{released_at} || $_->{streamable};  # allow all tracks and streamable albums
+		$_->{streamable} ||  # allow all streamable tracks and albums
+			($prefs->get('playSamples') &&  #...and optionally
+				($_->{released_at}  #...sample albums
+				|| $_->{sampleable}))  #...and sampleable tracks 
 	} @$items ];
 }
 
