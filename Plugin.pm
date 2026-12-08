@@ -1453,6 +1453,14 @@ sub QobuzGetTracks {
 				type => 'text'
 			};
 
+			if (defined $album->{maximum_technical_specifications}) {
+				push @$items,{
+					name  => $album->{maximum_technical_specifications},
+					label => 'TECHNICAL_INFORMATION',
+					type => 'text'
+				};
+			};
+			
 			if (defined $album->{replay_gain}) {
 				push @$items,{
 					name  => sprintf( "%2.2f dB", $album->{replay_gain}),
