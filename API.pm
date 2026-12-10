@@ -570,8 +570,10 @@ sub getTrackInfo {
 	});
 }
 
+# $formatId (optional): ask for this Qobuz format (27, 7, 6 or 5) instead of the one from the settings, eg. a lower
+# one when the CDN delivers a broken file (see ProtocolHandler::getNextTrack)
 sub getFileUrl {
-	my ($self, $cb, $trackId, $format, $client) = @_;
+	my ($self, $cb, $trackId, $format, $client, $formatId) = @_;
 
 	my $maxSupportedSamplerate = min(map {
 		$_->maxSupportedSamplerate
@@ -579,11 +581,11 @@ sub getFileUrl {
 		$_->maxSupportedSamplerate
 	} $client->syncGroupActiveMembers);
 
-	$self->getFileInfo($cb, $trackId, $format, 'url', $maxSupportedSamplerate);
+	$self->getFileInfo($cb, $trackId, $format, 'url', $maxSupportedSamplerate, $formatId);
 }
 
 sub getFileInfo {
-	my ($self, $cb, $trackId, $format, $urlOnly, $maxSupportedSamplerate) = @_;
+	my ($self, $cb, $trackId, $format, $urlOnly, $maxSupportedSamplerate, $formatId) = @_;
 
 	$cb->() unless $trackId;
 
@@ -591,9 +593,12 @@ sub getFileInfo {
 		$trackId = $cache->get("trackId_$trackId");
 	}
 
-	my $preferredFormat;
+	my $preferredFormat = $formatId;
 
-	if ($format =~ /fl.c/i) {
+	if ($preferredFormat) {
+		# the caller knows which format it wants
+	}
+	elsif ($format =~ /fl.c/i) {
 		$preferredFormat = $prefs->get('preferredFormat');
 		if ($preferredFormat < QOBUZ_STREAMING_FLAC_HIRES || ($maxSupportedSamplerate && $maxSupportedSamplerate < 48_000)) {
 			$preferredFormat = QOBUZ_STREAMING_FLAC;

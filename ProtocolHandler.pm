@@ -424,50 +424,155 @@ sub getIcon {
 	return Plugins::Qobuz::API::Common->getImageFromImagesHash($meta->{cover});
 }
 
+# Reading the FLAC header must never hang (the CDN sometimes sends a few bytes and closes the connection): a
+# timeout for each read, and a deadline for the whole check. If the header can't be read, the track is asked
+# again in the next lower format; if none works, getNextTrack fails and Lyrion goes on with the next track.
+our $HEADER_TIMEOUT  = 10;
+our $HEADER_DEADLINE = 15;
+my @FALLBACK_FORMATS = (QOBUZ_STREAMING_FLAC_HIRES2, QOBUZ_STREAMING_FLAC_HIRES, QOBUZ_STREAMING_FLAC, QOBUZ_STREAMING_MP3);
+
+# Lyrion asks this before opening the stream: a .flac track that had to fall back to mp3 must be played as mp3
+sub formatOverride {
+	my ($class, $song) = @_;
+	return 'mp3' if $song->pluginData('fallbackMp3');
+	return Slim::Music::Info::contentType($song->currentTrack);
+}
+
 sub getNextTrack {
 	my ($class, $song, $successCb, $errorCb) = @_;
 
 	my $url = $song->currentTrack()->url;
-	my $client = $song->master();
 
 	# Get next track
 	my ($id, $format) = $class->crackUrl($url);
-	my $api = Plugins::Qobuz::Plugin::getAPIHandler($client);
+	$song->pluginData(fallbackMp3 => 0);
+
+	$class->_getStream($song, $id, $format, undef, $successCb, $errorCb);
+}
+
+# $formatId: undef for the format from the settings, or the lower format to try after a broken stream
+sub _getStream {
+	my ($class, $song, $id, $format, $formatId, $successCb, $errorCb) = @_;
+
+	my $api = Plugins::Qobuz::Plugin::getAPIHandler($song->master);
 
 	$api->getFileInfo(sub {
 		my $streamData = shift;
 
-		if ($streamData) {
+		if ($streamData && ref $streamData) {
+			my $isMp3 = ($streamData->{mime_type} || '') =~ /mpeg|mp3/i || ($formatId && $formatId == QOBUZ_STREAMING_MP3);
+
 			$song->pluginData(mime => $streamData->{mime_type});
 
 			$song->pluginData(samplesize => $streamData->{bit_depth});
 			$song->pluginData(samplerate => $streamData->{sampling_rate});
 
-			$api->getFileUrl(sub {
-				$song->streamUrl(shift);
+			# what Qobuz really gives (may be lower than what was asked for)
+			my $gotFormat = $streamData->{format_id} || $formatId;
 
-				if (CAN_FLAC_SEEK && $format =~ /fla?c/i) {
-					main::INFOLOG && $log->is_info && $log->info("Getting flac header information for: " . $song->streamUrl);
-					my $http = Slim::Networking::Async::HTTP->new;
-					$http->send_request( {
-						request     => HTTP::Request->new( GET => $song->streamUrl ),
-						onStream    => \&Slim::Utils::Scanner::Remote::parseFlacHeader,
-						onError     => sub {
-							my ($self, $error) = @_;
-							$log->warn( "could not find $format header $error" );
-							$successCb->();
-						},
-						passthrough => [ $song->track, { cb => $successCb }, $song->streamUrl ],
-					} );
-				} else {
+			$api->getFileUrl(sub {
+				my $streamUrl = shift;
+				$song->streamUrl($streamUrl);
+
+				if ($formatId && $isMp3 && $format =~ /fla?c/i) {
+					# a .flac track played as mp3, see formatOverride
+					$song->pluginData(fallbackMp3 => 1);
+					$song->bitrate(MP3_BITRATE);
+				}
+
+				if (CAN_FLAC_SEEK && $format =~ /fla?c/i && !$isMp3 && $streamUrl && !ref $streamUrl) {
+					$class->_readFlacHeader($song, $successCb, sub {
+						my $error = shift;
+
+						# don't keep the broken link: next time Qobuz is asked for a new one
+						my $failed = $gotFormat || $formatId || $prefs->get('preferredFormat');
+						$cache->remove("trackUrl_${id}_$failed") if $failed;
+						$cache->remove("trackUrl_${id}_$formatId") if $formatId;
+
+						my ($lower) = grep { $_ < ($failed || 0) } @FALLBACK_FORMATS;
+
+						if ($lower) {
+							$log->warn("Track $id: no FLAC header in format $failed ($error), trying format $lower");
+							$class->_getStream($song, $id, $format, $lower, $successCb, $errorCb);
+						}
+						else {
+							$log->error("Track $id: no FLAC header in format $failed ($error), giving up");
+							$errorCb->('PROBLEM_OPENING_REMOTE_URL', 'Qobuz');
+						}
+					});
+				}
+				else {
 					$successCb->();
 				}
-			}, $id, $format, $song->master);
+			}, $id, $format, $song->master, $formatId);
 			return;
 		}
 
 		$errorCb->('Failed to get next track', 'Qobuz');
-	}, $id, $format);
+	}, $id, $format, undef, undef, $formatId);
+}
+
+# Read the FLAC header of the stream: calls $successCb once the header has been read, $failCb->($error) when it
+# can't be (error, server closing early or never answering), exactly once and within $HEADER_DEADLINE seconds.
+sub _readFlacHeader {
+	my ($class, $song, $successCb, $failCb) = @_;
+
+	my $streamUrl = $song->streamUrl;
+	main::INFOLOG && $log->is_info && $log->info("Getting flac header information for: " . _maskUrl($streamUrl));
+
+	my $http = Slim::Networking::Async::HTTP->new;
+	my $done = 0;
+	my $bytes = 0;
+	my $deadline;
+
+	my $finish = sub {
+		my ($error) = @_;
+		return if $done++;
+
+		Slim::Utils::Timers::killTimers($http, $deadline);
+
+		if ($error) {
+			# stop listening to the server, if it is still connected
+			if (my $socket = $http->socket) {
+				Slim::Networking::Select::removeRead($socket);
+				Slim::Networking::Select::removeError($socket);
+				Slim::Networking::Select::removeWrite($socket);
+			}
+			$http->disconnect;
+			$failCb->($error);
+		}
+		else {
+			$successCb->();
+		}
+	};
+
+	$deadline = sub { $finish->("no header after $HEADER_DEADLINE s ($bytes bytes)") };
+	Slim::Utils::Timers::setTimer($http, Time::HiRes::time() + $HEADER_DEADLINE, $deadline);
+
+	$http->send_request( {
+		request     => HTTP::Request->new( GET => $streamUrl ),
+		Timeout     => $HEADER_TIMEOUT,
+		onStream    => sub {
+			my ($self, $dataref, @pt) = @_;
+			return 0 if $done;
+			$bytes += length($$dataref // '');
+			return Slim::Utils::Scanner::Remote::parseFlacHeader($self, $dataref, @pt);
+		},
+		# the body ended (server closed, or no more data for a while) before the header could be read
+		onBody      => sub { $finish->("stream ended after $bytes bytes") },
+		onError     => sub {
+			my ($self, $error) = @_;
+			$finish->($error || 'error');
+		},
+		passthrough => [ $song->track, { cb => sub { $finish->() } }, $streamUrl ],
+	} );
+}
+
+# signed CDN links must not end up in the logs
+sub _maskUrl {
+	my $url = shift // '';
+	$url =~ s/\?.*$/?.../;
+	return $url;
 }
 
 sub crackUrl {
