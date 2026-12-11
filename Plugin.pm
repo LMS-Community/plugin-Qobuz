@@ -1681,6 +1681,13 @@ sub _albumItem {
 		album_title => $album->{title},
 	}];
 
+	# allow adding the album to the LMS favorites (ProtocolHandler::explodePlaylist expands qobuz:album:<id>)
+	if ($album->{id}) {
+		$item->{favorites_url}   = 'qobuz:album:' . $album->{id};
+		$item->{favorites_title} = $artist && $albumName ? "$artist - $albumName" : $albumName || $artist;
+		$item->{favorites_type}  = 'audio';
+	}
+
 	return $item;
 }
 
