@@ -146,6 +146,12 @@ sub search {
 	$args->{query} ||= $search;
 	$args->{type}  ||= $type if $type && $type =~ /(?:albums|artists|tracks|playlists)/;
 
+	# Keep a single copy of the results: the processed one below, under $key. _get would otherwise cache the raw
+	# response a second time under its URL, which costs another serialization and database write of the whole
+	# response, and on a hit still needs the pre-caching work done again. The processed copy is the one we check
+	# first, is smaller (filtered, trimmed tracks and albums) and can be used as is.
+	$args->{_nocache} = 1;
+
 	$self->_get('catalog/search', sub {
 		my $results = shift;
 
@@ -157,7 +163,8 @@ sub search {
 			$results->{tracks}->{items} = _precacheTracks($results->{tracks}->{items}) if $results->{tracks}->{items};
 		}
 
-		$cache->set($key, $results, 300);
+		# same lifetime the raw response used to have in _get's cache - but don't keep errors around that long
+		$cache->set($key, $results, $args->{_ttl}) if $results && !($results->{status} && $results->{status} eq 'error');
 
 		$cb->($results);
 	}, $args);
