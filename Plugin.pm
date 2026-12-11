@@ -4,6 +4,7 @@ use strict;
 use base qw(Slim::Plugin::OPMLBased);
 
 use JSON::XS qw(decode_json encode_json);
+use List::Util ();
 use Tie::RegexpHash;
 use POSIX qw(strftime);
 
@@ -22,6 +23,7 @@ use constant CAN_IMPORTER => (Slim::Utils::Versions->compareVersions($::VERSION,
 use constant CAN_LMS_CAN_WEBLINK => (Slim::Utils::Versions->compareVersions($::VERSION, '9.0.0') >= 0 && Slim::Utils::Misc->can('canFollowWeblinks') ? 1 : 0);
 use constant CLICOMMAND => 'qobuzquery';
 use constant MAX_RECENT => 30;
+use constant SEARCH_PAGE_SIZE => 50;
 
 use constant ALBUM => '1';
 use constant EP => '2';
@@ -409,76 +411,82 @@ sub QobuzSearch {
 
 	$args ||= {};
 	$params->{search} ||= $args->{q};
-	my $type   = lc($args->{type} || '');
+
+	if (lc($args->{type} || '') !~ /^(?:albums|artists|tracks|playlists)$/) {
+		$cb->({ items => searchMenu($client, { search => lc($params->{search}) })->{items} });
+		return;
+	}
+
+	_searchPages($client, $cb, $params, $args, 0, []);
+}
+
+# Read the results in pages of SEARCH_PAGE_SIZE (each one cached by the API), from the first one, until enough are
+# left after filtering for the slice the client asked for. The indexes don't depend on the slice, so scrolling never
+# shows an item twice nor skips one.
+sub _searchPages {
+	my ($client, $cb, $params, $args, $offset, $kept) = @_;
+
+	my $type   = lc($args->{type});
 	my $search = lc($params->{search});
+	my $index  = $params->{index} || 0;
+	my $wanted = $index + ($params->{quantity} || Plugins::Qobuz::API::Common::QOBUZ_DEFAULT_LIMIT);
 
 	getAPIHandler($client)->search(sub {
-		my $searchResult = shift;
+		my $result = shift;
 
-		if (!$searchResult) {
+		if (!$result && !$offset) {
 			$cb->();
 			return;
 		}
 
-		my $albums = [];
-		for my $album ( @{$searchResult->{albums}->{items} || []} ) {
-			# XXX - unfortunately the album results don't return the artist's ID
-			next if $args->{artistId} && !_isMainArtistByName($search, $album);
-			next if $prefs->get('hideAI') && $album->{ai_generated};
-			push @$albums, _albumItem($client, $album);
+		my $page = ($result && $result->{$type}) || {};
+		push @$kept, grep { !_skipSearchResult($type, $_, $search, $args) } @{$page->{items} || []};
+
+		# like before, don't list more than QOBUZ_DEFAULT_LIMIT results
+		my $end = List::Util::min($page->{total} || 0, Plugins::Qobuz::API::Common::QOBUZ_DEFAULT_LIMIT);
+		$offset += SEARCH_PAGE_SIZE;
+
+		if (scalar @$kept < $wanted && $offset < $end) {
+			_searchPages($client, $cb, $params, $args, $offset, $kept);
+			return;
 		}
 
-		my $artists = [];
-		for my $artist ( @{$searchResult->{artists}->{items} || []} ) {
-			push @$artists, _artistItem($client, $artist, 1);
-		}
+		my $last = List::Util::min($wanted, scalar @$kept) - 1;
 
-		my $tracks = [];
-		for my $track ( @{$searchResult->{tracks}->{items} || []} ) {
-			next if $args->{artistId} && !($track->{performer} && $track->{performer}->{id} eq $args->{artistId});
-			push @$tracks, _trackItem($client, $track, $params->{isWeb});
-		}
+		$cb->({
+			items  => [ map { _searchResultItem($client, $type, $_, $params) } @$kept[$index .. $last] ],
+			offset => $index,
+			# an upper bound until all pages have been read
+			total  => scalar @$kept + List::Util::max($end - $offset, 0),
+		});
+	}, $search, $type, { limit => SEARCH_PAGE_SIZE, offset => $offset });
+}
 
-		my $playlists = [];
-		for my $playlist ( @{$searchResult->{playlists}->{items} || []} ) {
-			next if defined $playlist->{tracks_count} && !$playlist->{tracks_count};
-			push @$playlists, _playlistItem($playlist, 'show-owner', $params->{isWeb});
-		}
+sub _skipSearchResult {
+	my ($type, $item, $search, $args) = @_;
 
-		my $items = [];
+	if ($type eq 'albums') {
+		# XXX - unfortunately the album results don't return the artist's ID
+		return 1 if $args->{artistId} && !_isMainArtistByName($search, $item);
+		return 1 if $prefs->get('hideAI') && $item->{ai_generated};
+	}
+	elsif ($type eq 'tracks') {
+		return 1 if $args->{artistId} && !($item->{performer} && $item->{performer}->{id} eq $args->{artistId});
+	}
+	elsif ($type eq 'playlists') {
+		return 1 if defined $item->{tracks_count} && !$item->{tracks_count};
+	}
 
-		push @$items, {
-			name  => cstring($client, 'PLUGIN_QOBUZ_RELEASES'),
-			items => $albums,
-			image => 'html/images/albums.png',
-		} if scalar @$albums;
+	return 0;
+}
 
-		push @$items, {
-			name  => cstring($client, 'ARTISTS'),
-			items => $artists,
-			image => 'html/images/artists.png',
-		} if scalar @$artists;
+sub _searchResultItem {
+	my ($client, $type, $item, $params) = @_;
 
-		push @$items, {
-			name  => cstring($client, 'SONGS'),
-			items => $tracks,
-			image => 'html/images/playlists.png',
-		} if scalar @$tracks;
-
-		push @$items, {
-			name  => cstring($client, 'PLAYLISTS'),
-			items => $playlists,
-			image => 'html/images/playlists.png',
-		} if scalar @$playlists;
-
-		if (scalar @$items == 1) {
-			$items = $items->[0]->{items};
-		}
-
-		$cb->( {
-			items => $items
-		} );
-	}, $search, $type);
+	return _albumItem($client, $item) if $type eq 'albums';
+	return _artistItem($client, $item, 1) if $type eq 'artists';
+	return _trackItem($client, $item, $params->{isWeb}) if $type eq 'tracks';
+	return _playlistItem($item, 'show-owner', $params->{isWeb});
 }
 
 sub browseArtistMenu {
@@ -494,6 +502,7 @@ sub browseArtistMenu {
 			$args->{q}    = $artistObj->name;
 			$args->{type} = 'artists';
 
+			# the artist we look for is on the first page of results
 			QobuzSearch($client, sub {
 				my $items = shift || { items => [] };
 
@@ -520,8 +529,8 @@ sub browseArtistMenu {
 					return QobuzArtist($client, $cb, $params, $args);
 				}
 
-				$cb->($items);
-			}, $params, $args);
+				$cb->({ items => $items->{items} });
+			},{ %$params, index => 0, quantity => SEARCH_PAGE_SIZE }, $args);
 
 			return;
 		}
