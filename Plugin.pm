@@ -13,6 +13,7 @@ use Slim::Utils::Log;
 use Slim::Utils::Prefs;
 use Slim::Utils::Strings qw(string cstring);
 use Scalar::Util qw(looks_like_number);
+use URI::Escape qw(uri_escape_utf8);
 
 use Plugins::Qobuz::API;
 use Plugins::Qobuz::API::Common;
@@ -266,7 +267,6 @@ sub handleFeed {
 			my ($client, $cb, $params) = @_;
 			my $items = [];
 
-			my $i = 0;
 			for my $recent ( @{ $prefs->get('qobuz_recent_search') || [] } ) {
 				unshift @$items, {
 					name  => $recent,
@@ -283,8 +283,14 @@ sub handleFeed {
 					itemActions => {
 						info => {
 							command     => ['qobuz', 'recentsearches'],
-							fixedParams => { deleteMenu => $i++ },
+							fixedParams => { deleteMenu => $recent },
 						},
+						# Open it as if it was entered in "New search", as its position in this list changes with
+						# the next search. The web UI doesn't need this, and can't deal with an item_id here.
+						$params->{isWeb} ? () : ( items => {
+							command     => ['qobuz', 'items'],
+							fixedParams => { menu => 'qobuz', item_id => '0.0_' . uri_escape_utf8($recent, '^A-Za-z0-9') },
+						} ),
 					},
 					passthrough => [ { type => 'search' } ],
 				};
@@ -295,10 +301,14 @@ sub handleFeed {
 				type  => 'search',
 				url  => sub {
 					my ($client, $cb, $params) = @_;
-					addRecentSearch($params->{search});
 					my $menu = searchMenu($client, {
 						search => lc($params->{search})
 					});
+
+					# Whoever asks for less than all items is looking for one of them, or is on the way to what
+					# is below, e.g. to refresh a row on Material's home screen.
+					addRecentSearch($params->{search}) if ($params->{quantity} || 0) > scalar @{$menu->{items}};
+
 					$cb->({
 						items => $menu->{items}
 					});
@@ -2363,27 +2373,18 @@ sub _recentSearchesCLI {
 		return;
 	}
 
-	my $list = $prefs->get('qobuz_recent_search') || [];
-	my $del = $request->getParam('deleteMenu') || $request->getParam('delete') || 0;
-
-	if (!scalar @$list || $del >= scalar @$list) {
-		$log->error('Search item to delete is outside the history list!');
-		$request->setStatusBadParams();
-		return;
-	}
-
 	my $items = [];
 
-	if (defined $request->getParam('deleteMenu')) {
+	if (defined(my $search = $request->getParam('deleteMenu'))) {
 		push @$items,
 		{
-			text => cstring($client, 'DELETE') . cstring($client, 'COLON') . ' "' . ($list->[$del] || '') . '"',
+			text => cstring($client, 'DELETE') . cstring($client, 'COLON') . ' "' . $search . '"',
 			actions => {
 				go => {
 					player => 0,
 					cmd    => ['qobuz', 'recentsearches' ],
 					params => {
-						delete => $del
+						delete => $search
 					},
 				},
 			},
@@ -2408,9 +2409,8 @@ sub _recentSearchesCLI {
 		$request->addResult('item_loop', $items);
 	} elsif ($request->getParam('deleteAll')) {
 		$prefs->set( 'qobuz_recent_search', [] );
-	} elsif (defined $request->getParam('delete')) {
-		splice(@$list, $del, 1);
-		$prefs->set( 'qobuz_recent_search', $list );
+	} elsif (defined($search = $request->getParam('delete'))) {
+		$prefs->set( 'qobuz_recent_search', [ grep { $_ ne $search } @{ $prefs->get('qobuz_recent_search') || [] } ] );
 	}
 
 	$request->setStatusDone;
