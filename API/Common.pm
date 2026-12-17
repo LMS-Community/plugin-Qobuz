@@ -48,7 +48,7 @@ sub initGenreMap {
 }
 
 sub getCache {
-	return $cache ||= Slim::Utils::Cache->new('qobuz', 6);
+	return $cache ||= Slim::Utils::Cache->new('qobuz', 7);
 }
 
 sub getAccountList {
@@ -248,6 +248,7 @@ sub precacheTrack {
 		albumVersion => $album->{version},
 		artist   => $artistNames->[0],
 		artistId => $artistIds->[0],
+		artists  => _namesAndIds($artistNames, $artistIds),
 		composer => $track->{composer}->{name} || '',
 		composerId => $track->{composer}->{id} || '',
 		performers => $track->{performers} || '',
@@ -290,6 +291,13 @@ sub precacheTrack {
 	$cache->set('trackInfo_' . $track->{id}, $meta, ($meta->{duration} ? QOBUZ_DEFAULT_EXPIRY : QOBUZ_EDITORIAL_EXPIRY));
 
 	return $meta;
+}
+
+sub _namesAndIds {
+	my ($names, $ids) = @_;
+
+	my %seen;
+	return [ map { { name => $names->[$_], id => $ids->[$_] } } grep { !$seen{$names->[$_]}++ } 0 .. $#{$names || []} ];
 }
 
 sub addVersionToTitle {
