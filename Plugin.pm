@@ -276,6 +276,10 @@ sub handleFeed {
 						my $menu = searchMenu($client, {
 							search => lc($recent)
 						});
+
+						# players with a text display get here only when the search is opened
+						addRecentSearch($recent) if $params->{isButton};
+
 						$cb->({
 							items => $menu->{items}
 						});
@@ -286,8 +290,8 @@ sub handleFeed {
 							fixedParams => { deleteMenu => $recent },
 						},
 						# Open it as if it was entered in "New search", as its position in this list changes with
-						# the next search. The web UI doesn't need this, and can't deal with an item_id here.
-						$params->{isWeb} ? () : ( items => {
+						# the next search. The web UI and players with a text display can't deal with an item_id here.
+						$params->{isWeb} || $params->{isButton} ? () : ( items => {
 							command     => ['qobuz', 'items'],
 							fixedParams => { menu => 'qobuz', item_id => '0.0_' . uri_escape_utf8($recent, '^A-Za-z0-9') },
 						} ),
@@ -306,8 +310,9 @@ sub handleFeed {
 					});
 
 					# Whoever asks for less than all items is looking for one of them, or is on the way to what
-					# is below, e.g. to refresh a row on Material's home screen.
-					addRecentSearch($params->{search}) if ($params->{quantity} || 0) > scalar @{$menu->{items}};
+					# is below, e.g. to refresh a row on Material's home screen. Players with a text display don't
+					# tell a quantity, but only ask when the search is opened.
+					addRecentSearch($params->{search}) if $params->{isButton} || ($params->{quantity} || 0) > scalar @{$menu->{items}};
 
 					$cb->({
 						items => $menu->{items}
