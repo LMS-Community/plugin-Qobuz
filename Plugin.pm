@@ -290,10 +290,12 @@ sub handleFeed {
 							fixedParams => { deleteMenu => $recent },
 						},
 						# Open it as if it was entered in "New search", as its position in this list changes with
-						# the next search. The web UI and players with a text display can't deal with an item_id here.
+						# the next search. The item_id is a path: the position of "Search" in the Qobuz menu, then
+						# "New search", which is always the first entry here (0), with the text to search for.
+						# The web UI and players with a text display can't deal with an item_id here.
 						$params->{isWeb} || $params->{isButton} ? () : ( items => {
 							command     => ['qobuz', 'items'],
-							fixedParams => { menu => 'qobuz', item_id => '0.0_' . uri_escape_utf8($recent, '^A-Za-z0-9') },
+							fixedParams => { menu => 'qobuz', item_id => $args->{index} . '.0_' . uri_escape_utf8($recent, '^A-Za-z0-9') },
 						} ),
 					},
 					passthrough => [ { type => 'search' } ],
