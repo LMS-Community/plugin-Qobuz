@@ -1,14 +1,14 @@
 <?xml version='1.0' standalone='yes'?>
 <extensions>
   <plugins>
-    <plugin maxTarget="*" minTarget="7.9" name="Qobuz" version="3.7.1">
-      <desc lang="EN">Stream Qobuz to your Squeezebox.</desc>
-      <sha>a153e0cb2b7e5857a9e74784a9338eab77406c16</sha>
-      <icon>https://raw.githubusercontent.com/LMS-Community/plugin-Qobuz/master/HTML/EN/plugins/Qobuz/html/images/icon.png</icon>
+    <plugin minTarget="7.9" version="3.7.4.1" maxTarget="*" name="Qobuz">
+      <url>https://github.com/wawa79/plugin-Qobuz/releases/download/3.7.4.1/Qobuz.zip</url>
       <category>musicservices</category>
+      <desc lang="EN">Stream Qobuz to your Squeezebox.</desc>
+      <sha>2758602ac05eb08754f50014b860f30e610d6eb7</sha>
       <title lang="EN">Qobuz</title>
-      <link>https://github.com/LMS-Community/plugin-Qobuz</link>
-      <url>https://github.com/wawa79/plugin-Qobuz/releases/download/3.7.1/Qobuz.zip</url>
+      <link>https://github.com/wawa79/plugin-Qobuz</link>
+      <icon>https://raw.githubusercontent.com/wawa79/plugin-Qobuz/qobuz-patches/HTML/EN/plugins/Qobuz/html/images/icon.png</icon>
       <creator>Pierre Beck / Michael Herger / darrell / SamY / sveninndh</creator>
     </plugin>
   </plugins>
