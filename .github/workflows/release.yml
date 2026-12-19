@@ -1,3 +1,4 @@
+
 name: Publish
 
 on:
@@ -15,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Always build from the integration branch, never from master.
+      # Always build from qobuz-patches.
       - name: Checkout qobuz-patches
         uses: actions/checkout@v6
         with:
@@ -27,7 +28,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # Read the version from the actual source branch.
+      # Determine the version and source commit.
       - name: Set Version
         id: set-version
         shell: bash
@@ -41,65 +42,92 @@ jobs:
             exit 1
           fi
 
-          echo "Publishing Qobuz version $version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          source_sha=$(git rev-parse HEAD)
 
-      # Build the release archive.
+          echo "Publishing Qobuz version $version"
+          echo "Source commit: $source_sha"
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+
+      # Build the archive at the repository root.
       - name: Zip Repository
         run: |
-          zip "$RUNNER_TEMP/Qobuz.zip" -r \
-            API *.pm HTML custom-types.conf Settings \
+          set -euo pipefail
+
+          rm -f Qobuz.zip
+
+          zip -r Qobuz.zip \
+            API *.pm HTML \
+            custom-types.conf \
             install.xml strings.txt README.md
+
+          test -s Qobuz.zip
+          unzip -t Qobuz.zip
+
+          echo "Archive size:"
+          ls -lh Qobuz.zip
+
+          echo "Archive SHA-1:"
+          sha1sum Qobuz.zip
 
       - name: Setup Perl
         run: |
           sudo apt-get update
           sudo apt-get install -y libxml-simple-perl libdigest-sha-perl
 
-      # Update the repository metadata using the generated archive.
+      # Update repository metadata using the actual archive.
       - name: Update SHA and Version in repo.xml
+        shell: bash
         run: |
+          set -euo pipefail
+
           version="${{ steps.set-version.outputs.version }}"
           url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${version}"
 
           perl repo/release.pl \
             repo/repo.xml \
             "$version" \
-            "$RUNNER_TEMP/Qobuz.zip" \
+            Qobuz.zip \
             "$url"
 
           cp repo/repo.xml "$RUNNER_TEMP/repo.xml"
 
-      # Update only repo.xml on master.
-      # Do not push the qobuz-patches source branch into master.
+      # Update master without switching the main checkout.
       - name: Update Repository
         shell: bash
         run: |
           set -euo pipefail
 
           git fetch origin master
-          git switch --force-create publish-repo origin/master
 
-          cp "$RUNNER_TEMP/repo.xml" repo/repo.xml
-          git add repo/repo.xml
+          worktree="$RUNNER_TEMP/master-worktree"
 
-          if git diff --cached --quiet; then
+          git worktree add --detach "$worktree" origin/master
+
+          cp "$RUNNER_TEMP/repo.xml" "$worktree/repo/repo.xml"
+
+          git -C "$worktree" add repo/repo.xml
+
+          if git -C "$worktree" diff --cached --quiet; then
             echo "Repository metadata is already up to date."
           else
-            git commit -m "Update repo.xml for release ${{ steps.set-version.outputs.version }}"
-            git push origin HEAD:master
+            git -C "$worktree" commit \
+              -m "Update repo.xml for release ${{ steps.set-version.outputs.version }}"
+
+            git -C "$worktree" push origin HEAD:master
           fi
 
-      # Create the release against the source commit from qobuz-patches.
+      # Create the release against the exact source commit.
       - name: Create Release
         uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.set-version.outputs.version }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.set-version.outputs.source_sha }}
           name: Version ${{ steps.set-version.outputs.version }}
           body: Qobuz Plugin Release
           draft: false
           prerelease: false
-          files: ${{ runner.temp }}/Qobuz.zip
+          files: Qobuz.zip
