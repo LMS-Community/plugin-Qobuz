@@ -57,24 +57,34 @@ jobs:
           else
             conflicts=$(git diff --name-only --diff-filter=U)
 
-            # repo.xml is the only conflict we are allowed to resolve automatically.
-            other_conflicts=$(printf '%s\n' "$conflicts" | grep -v '^repo/repo.xml$' || true)
+          conflicts=$(git diff --name-only --diff-filter=U)
 
-            if [ -n "$other_conflicts" ]; then
-              echo "::error::Upstream merge has conflicts requiring manual intervention:"
-              echo "$other_conflicts"
-              git merge --abort
-              exit 1
-            fi
+          # Expected conflicts:
+          # - install.xml: take upstream version
+          # - repo/repo.xml: preserve fork metadata
+          other_conflicts=$(printf '%s\n' "$conflicts" |
+            grep -Ev '^(install\.xml|repo/repo\.xml)$' || true)
 
-            if [ -z "$conflicts" ]; then
-              echo "::error::Merge failed for an unexpected reason."
-              git merge --abort
-              exit 1
-            fi
-
-            echo "Only repo/repo.xml conflicts; preserving our version."
+          if [ -n "$other_conflicts" ]; then
+            echo "::error::Upstream merge has unexpected conflicts:"
+            echo "$other_conflicts"
+            git merge --abort
+            exit 1
           fi
+
+          if [ -z "$conflicts" ]; then
+            echo "::error::Merge failed for an unexpected reason."
+            git merge --abort
+            exit 1
+          fi
+
+          # Use upstream install.xml, including its version.
+          if printf '%s\n' "$conflicts" | grep -qx 'install.xml'; then
+            git checkout --theirs -- install.xml
+            git add install.xml
+          fi
+
+          echo "Expected conflicts resolved."
 
           # Always restore our own repository metadata.
           cp "$RUNNER_TEMP/repo.xml" repo/repo.xml
