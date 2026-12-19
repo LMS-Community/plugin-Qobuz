@@ -105,29 +105,37 @@ jobs:
           cp repo/repo.xml "$RUNNER_TEMP/repo.xml"
 
       # Update master without switching the main checkout.
+
       - name: Update Repository
         shell: bash
         run: |
           set -euo pipefail
 
-          git fetch origin master
+          for branch in master qobuz-patches; do
+            echo "Updating repository metadata on $branch..."
 
-          worktree="$RUNNER_TEMP/master-worktree"
+            git fetch origin "$branch"
 
-          git worktree add --detach "$worktree" origin/master
+            worktree="$RUNNER_TEMP/${branch}-worktree"
 
-          cp "$RUNNER_TEMP/repo.xml" "$worktree/repo/repo.xml"
+            git worktree add --detach "$worktree" "origin/$branch"
 
-          git -C "$worktree" add repo/repo.xml
+            cp "$RUNNER_TEMP/repo.xml" "$worktree/repo/repo.xml"
 
-          if git -C "$worktree" diff --cached --quiet; then
-            echo "Repository metadata is already up to date."
-          else
-            git -C "$worktree" commit \
-              -m "Update repo.xml for release ${{ steps.set-version.outputs.version }}"
+            git -C "$worktree" config user.name "github-actions[bot]"
+            git -C "$worktree" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-            git -C "$worktree" push origin HEAD:master
-          fi
+            git -C "$worktree" add repo/repo.xml
+
+            if git -C "$worktree" diff --cached --quiet; then
+              echo "Repository metadata already up to date on $branch."
+            else
+              git -C "$worktree" commit \
+                -m "Update repo.xml for release ${{ steps.set-version.outputs.version }}"
+
+              git -C "$worktree" push origin "HEAD:$branch"
+            fi
+          done
 
       # Create the release against the exact source commit.
       - name: Create Release
