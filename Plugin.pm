@@ -1039,9 +1039,10 @@ sub QobuzPublicPlaylists {
 	my $genreId = $args->{genreId};
 	my $tags    = $args->{tags};
 	my $type    = $args->{type} || 'editor-picks';
+	my $all     = $args->{all};
 	my $api     = getAPIHandler($client);
 
-	if ($type eq 'editor-picks' && !$genreId && !$tags) {
+	if ($type eq 'editor-picks' && !$genreId && !$tags && !$all) {
 		$api->getTags(sub {
 			my $tags = shift;
 
@@ -1058,6 +1059,15 @@ sub QobuzPublicPlaylists {
 						}]
 					};
 				} @$tags;
+				
+				unshift @items, {
+					name => string('PLUGIN_QOBUZ_ALL_PLAYLISTS'),
+					url  => \&QobuzPublicPlaylists,
+					passthrough => [{
+						type => $type,
+						all  => 1
+					}]
+				};
 
 				$cb->( {
 					items => \@items
