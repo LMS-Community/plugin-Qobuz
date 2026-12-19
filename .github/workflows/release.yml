@@ -3,51 +3,103 @@ name: Publish
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: qobuz-publish
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      # Always build from the integration branch, never from master.
+      - name: Checkout qobuz-patches
         uses: actions/checkout@v6
+        with:
+          ref: qobuz-patches
+          fetch-depth: 0
 
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # Read the version from the actual source branch.
       - name: Set Version
         id: set-version
-        run:
-          echo "version=`egrep -o "version>(.*)</version" install.xml | egrep -o \"[0-9.]*\"`" >> $GITHUB_OUTPUT
+        shell: bash
+        run: |
+          set -euo pipefail
 
+          version=$(sed -nE 's/.*<version>([^<]+)<\/version>.*/\1/p' install.xml | head -n 1)
+
+          if [ -z "$version" ]; then
+            echo "::error::Unable to determine plugin version from install.xml"
+            exit 1
+          fi
+
+          echo "Publishing Qobuz version $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Build the release archive.
       - name: Zip Repository
-        id: zip
-        run: zip Qobuz -r API *.pm HTML custom-types.conf Settings install.xml strings.txt README.md
+        run: |
+          zip "$RUNNER_TEMP/Qobuz.zip" -r \
+            API *.pm HTML custom-types.conf Settings \
+            install.xml strings.txt README.md
 
       - name: Setup Perl
         run: |
+          sudo apt-get update
           sudo apt-get install -y libxml-simple-perl libdigest-sha-perl
 
+      # Update the repository metadata using the generated archive.
       - name: Update SHA and Version in repo.xml
-        id: tag
         run: |
-          url="https://github.com/${{ github.repository }}/releases/download/${{ steps.set-version.outputs.version }}"
-          perl repo/release.pl repo/repo.xml ${{ steps.set-version.outputs.version }} Qobuz.zip $url
+          version="${{ steps.set-version.outputs.version }}"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${version}"
 
+          perl repo/release.pl \
+            repo/repo.xml \
+            "$version" \
+            "$RUNNER_TEMP/Qobuz.zip" \
+            "$url"
+
+          cp repo/repo.xml "$RUNNER_TEMP/repo.xml"
+
+      # Update only repo.xml on master.
+      # Do not push the qobuz-patches source branch into master.
       - name: Update Repository
+        shell: bash
         run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git add repo/repo.xml
-          git commit -m "Update repo.xml for release ${{ steps.set-version.outputs.version }}"
-          git push origin HEAD:master
+          set -euo pipefail
 
+          git fetch origin master
+          git switch --force-create publish-repo origin/master
+
+          cp "$RUNNER_TEMP/repo.xml" repo/repo.xml
+          git add repo/repo.xml
+
+          if git diff --cached --quiet; then
+            echo "Repository metadata is already up to date."
+          else
+            git commit -m "Update repo.xml for release ${{ steps.set-version.outputs.version }}"
+            git push origin HEAD:master
+          fi
+
+      # Create the release against the source commit from qobuz-patches.
       - name: Create Release
-        id: create_release
         uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.set-version.outputs.version }}
+          target_commitish: ${{ github.sha }}
           name: Version ${{ steps.set-version.outputs.version }}
           body: Qobuz Plugin Release
           draft: false
           prerelease: false
-          files: Qobuz.zip
-
+          files: ${{ runner.temp }}/Qobuz.zip
