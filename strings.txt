@@ -210,6 +210,18 @@ PLUGIN_QOBUZ_REMOVE_FAVORITE_TRACK
 	FR	Retirer le morceau "%s" des favoris Qobuz
 	NL	Verwijder Nummer '%s' van Qobuz favorieten
 
+PLUGIN_QOBUZ_LIKE
+	DE	Auf Qobuz liken
+	EN	Like on Qobuz
+	FR	J'aime sur Qobuz
+	NL	Liken op Qobuz
+
+PLUGIN_QOBUZ_UNLIKE
+	DE	Like auf Qobuz entfernen
+	EN	Unlike on Qobuz
+	FR	Retirer le j'aime sur Qobuz
+	NL	Niet meer liken op Qobuz
+
 PLUGIN_QOBUZ_SEARCH
 	DE	Suche %s '%s'
 	EN	Search %s '%s'

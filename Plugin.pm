@@ -179,6 +179,25 @@ sub postinitPlugin {
 		$log->error("Could not load Qobuz Home Extras: $@") if $@;
 	}
 
+	# "Like" or "Unlike" in the menus of Qobuz tracks in the queue and now-playing.
+	# Versions of Material without customActionFeatures() would show "Like" for
+	# every track, whether it's from Qobuz or not.
+	if ( Slim::Utils::PluginManager->isEnabled('Plugins::MaterialSkin::Plugin') && Plugins::MaterialSkin::Plugin->can('customActionFeatures') ) {
+		Plugins::MaterialSkin::Plugin::registerCustomAction($_, {
+			title      => string('PLUGIN_QOBUZ_LIKE'),
+			icon       => 'favorite_border',
+			filter     => 'qobuz://',
+			state      => ['qobuz', 'favorite', 'state', 'url:$URL'],
+			lmscommand => ['qobuz', 'favorite', 'add', 'url:$URL'],
+			# replaces the above if the state is "active"
+			active     => {
+				title      => string('PLUGIN_QOBUZ_UNLIKE'),
+				icon       => 'favorite',
+				lmscommand => ['qobuz', 'favorite', 'remove', 'url:$URL'],
+			},
+		}) foreach ('queue-track', 'track');
+	}
+
 	if ( Slim::Utils::PluginManager->isEnabled('Plugins::LastMix::Plugin') ) {
 		eval {
 			require Plugins::LastMix::Services;
