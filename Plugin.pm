@@ -144,6 +144,7 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['qobuz', 'playalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz', 'addalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz','recentsearches'],[1, 0, 1, \&_recentSearchesCLI]);
+	Slim::Control::Request::addDispatch(['qobuz', 'favorite', '_action'], [1, 1, 1, \&cliFavorite]);
 
 	# "Local Artwork" requires LMS 7.8+, as it's using its imageproxy.
 	if (CAN_IMAGEPROXY) {
@@ -2350,6 +2351,38 @@ sub addRecentSearch {
 	$prefs->set( 'qobuz_recent_search', $list );
 	main::DEBUGLOG && $log->is_debug && $log->debug("--addRecentSearch");
 	return;
+}
+
+# `qobuz favorite add|remove|state url:<track url>`, for the Qobuz favorites of
+# the player's account. `state` replies active:1 if the track is one of them,
+# active:0 if it isn't, and no "active" if Qobuz doesn't tell.
+sub cliFavorite {
+	my $request = shift;
+
+	my $action = $request->getParam('_action');
+	my ($trackId) = Plugins::Qobuz::ProtocolHandler->crackUrl($request->getParam('url'));
+	my $api = getAPIHandler($request->client);
+
+	if ($action eq 'state') {
+		$request->setStatusProcessing();
+
+		$api->getUserFavoriteIds(sub {
+			my $favorites = shift;
+
+			$request->addResult('active', (grep { $_ eq $trackId } @{$favorites->{tracks}}) ? 1 : 0) if $favorites;
+			$request->setStatusDone();
+		});
+		return;
+	}
+
+	if ($action eq 'add') {
+		$api->createFavorite(sub {}, { track_ids => $trackId });
+	}
+	elsif ($action eq 'remove') {
+		$api->deleteFavorite(sub {}, { track_ids => $trackId });
+	}
+
+	$request->setStatusDone();
 }
 
 sub _recentSearchesCLI {
