@@ -1,15 +1,15 @@
 <?xml version='1.0' standalone='yes'?>
 <extensions>
   <plugins>
-    <plugin version="3.7.5" name="Qobuz" maxTarget="*" minTarget="7.9">
-      <link>https://github.com/LMS-Community/plugin-Qobuz</link>
-      <title lang="EN">Qobuz</title>
+    <plugin maxTarget="*" minTarget="7.9" name="Qobuz" version="3.7.6">
       <category>musicservices</category>
       <desc lang="EN">Stream Qobuz to your Squeezebox.</desc>
-      <url>https://github.com/LMS-Community/plugin-Qobuz/releases/download/3.7.5/Qobuz.zip</url>
-      <icon>https://raw.githubusercontent.com/LMS-Community/plugin-Qobuz/master/HTML/EN/plugins/Qobuz/html/images/icon.png</icon>
-      <sha>3811b91ce953195dfb7e06e3e76ea21b7904a861</sha>
       <creator>Pierre Beck / Michael Herger / darrell / SamY / sveninndh</creator>
+      <link>https://github.com/LMS-Community/plugin-Qobuz</link>
+      <title lang="EN">Qobuz</title>
+      <sha>b5f50ecca108862af4ba3a568e0b93a483c3d089</sha>
+      <url>https://github.com/LMS-Community/plugin-Qobuz/releases/download/3.7.6/Qobuz.zip</url>
+      <icon>https://raw.githubusercontent.com/LMS-Community/plugin-Qobuz/master/HTML/EN/plugins/Qobuz/html/images/icon.png</icon>
     </plugin>
   </plugins>
 </extensions>
