@@ -1813,6 +1813,7 @@ sub _trackItem {
 	$item->{tracknum} = $track->{track_number};
 	$item->{media_number} = $track->{media_number};
 	$item->{media_count} = $track->{album}->{media_count};
+	$item->{type} = 'audio';
 	return $item;
 }
 
