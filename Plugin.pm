@@ -1824,10 +1824,11 @@ sub _trackItem {
 	return $item;
 }
 
-# The artists and the album of a track from a list
+# The artists and the album of a track from a list. With the type "artist" or "album" the page of one.
 sub _trackInfoCLI {
 	my $request = shift;
 	my $id = $request->getParam('id');
+	my $type = $request->getParam('type') || 'track';
 
 	if (!$id) {
 		$request->setStatusBadParams();
@@ -1835,7 +1836,26 @@ sub _trackInfoCLI {
 	}
 
 	Slim::Control::XMLBrowser::cliQuery('qobuz_info', sub {
-		my ($client, $cb) = @_;
+		my ($client, $cb, $args) = @_;
+
+		if ($type eq 'artist' || $type eq 'album') {
+			my $title = $request->getParam('title');
+
+			# added to the actions of all items below, so these tell which page they belong to
+			my $cbWithQuery = sub {
+				my $feed = shift || { items => [] };
+				$feed->{query} = { type => $type, id => $id, title => $title };
+				$cb->($feed);
+			};
+
+			if ($type eq 'artist') {
+				QobuzArtist($client, $cbWithQuery, $args, { artistId => $id });
+			}
+			else {
+				QobuzGetTracks($client, $cbWithQuery, $args, { album_id => $id, album_title => $title });
+			}
+			return;
+		}
 
 		getAPIHandler($client)->getTrackInfo(sub {
 			$cb->(_trackInfoFeed($client, $id, shift || {}));
@@ -1852,10 +1872,22 @@ sub _trackInfoFeed {
 	# metadata cached by an older version only has the first artist
 	my $artists = $meta->{artists} || [{ name => $meta->{artist}, id => $meta->{artistId} }];
 
+	# Address these by their own IDs. Their positions change: a search only knows the first artist of
+	# a track, and once its album was opened all of them are listed.
+	my $actions = sub {
+		my ($type, $id, $title, @playMethods) = @_;
+		my $params = sub { { type => $type, id => $id, title => $title } };
+		return {
+			items => { command => ['qobuz_info', 'items'], fixedParams => $params->() },
+			map { $_ => { command => ['qobuz_info', 'playlist', $_], fixedParams => $params->() } } @playMethods,
+		};
+	};
+
 	my $items = [ map { {
 		%{ _artistItem($client, $_, 'withIcon') },
 		label => 'ARTIST',
 		type  => 'link',
+		itemActions => $actions->('artist', $_->{id}, $_->{name}),
 	} } grep { $_->{name} && $_->{id} } @$artists ];
 
 	push @$items, {
@@ -1865,6 +1897,7 @@ sub _trackInfoFeed {
 		image => $image,
 		url   => \&QobuzGetTracks,
 		passthrough     => [{ album_id => $meta->{albumId}, album_title => $meta->{album} }],
+		itemActions     => $actions->('album', $meta->{albumId}, $meta->{album}, qw(play add insert)),
 		favorites_url   => 'qobuz:album:' . $meta->{albumId},
 		favorites_title => join(' - ', grep { $_ } $meta->{artist}, $meta->{album}),
 		favorites_type  => 'audio',
