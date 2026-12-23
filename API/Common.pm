@@ -48,7 +48,7 @@ sub initGenreMap {
 }
 
 sub getCache {
-	return $cache ||= Slim::Utils::Cache->new('qobuz', 6);
+	return $cache ||= Slim::Utils::Cache->new('qobuz', 7);
 }
 
 sub getAccountList {
@@ -236,9 +236,15 @@ sub precacheTrack {
 		push @$artistIds, $_->{id};
 	}
 	Plugins::Qobuz::API::Common->removeArtistsIfNotOnTrack($track, $artistNames, $artistIds);
-	if ($track->{performer} && $class->trackPerformerIsMainArtist($track) ) {
-		push @$artistNames, $track->{performer}->{name};
-		push @$artistIds, $track->{performer}->{id};
+	if ($track->{performer}) {
+		if ($prefs->get('showArtistFromTrack')) {
+			unshift @$artistNames, $track->{performer}->{name};
+			unshift @$artistIds, $track->{performer}->{id};
+		}
+		elsif ($class->trackPerformerIsMainArtist($track)) {
+			push @$artistNames, $track->{performer}->{name};
+			push @$artistIds, $track->{performer}->{id};
+		}
 	}
 
 	my $meta = {
