@@ -642,3 +642,19 @@ PLUGIN_QOBUZ_IMPORT_WORKS_DESC
 	FR	Importer le tag Qobuz Work (œuvre)
 	NL	Qobuz Compositie-tag importeren
 	ES	Importar etiqueta de trabajo Qobuz
+
+PLUGIN_QOBUZ_SHOW_ARTIST_FROM_TRACK
+	EN	Show Artist from
+	NL	Toon Artiest van
+
+PLUGIN_QOBUZ_SHOW_ARTIST_FROM_RELEASE_OPTION
+	EN	Release
+	FR	Album
+	NL	Release
+
+PLUGIN_QOBUZ_SHOW_ARTIST_FROM_TRACK_OPTION
+	DE	Titel
+	EN	Track
+	FR	Piste
+	NL	Nummer
+	ES	Pista

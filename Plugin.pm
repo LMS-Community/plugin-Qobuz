@@ -55,6 +55,7 @@ $prefs->init({
 	importWorks => 1,
 	sortPlaylists => 1,
 	hideAI => 0,
+	showArtistFromTrack => 0,
 });
 
 $prefs->migrate(1,
