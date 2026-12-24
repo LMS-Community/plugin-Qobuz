@@ -134,14 +134,16 @@ sub search {
 
 	main::INFOLOG && $log->info('Search : ' . $search);
 
-	my $key = uri_escape_utf8("search_${search}_${type}_") . ($args->{_dontPreCache} || 0);
+	$args->{limit} = min($args->{limit} || QOBUZ_DEFAULT_LIMIT, QOBUZ_LIMIT);
+
+	# every page of results is cached on its own
+	my $key = uri_escape_utf8("search_${search}_${type}_") . join('_', $args->{_dontPreCache} || 0, $args->{limit}, $args->{offset} || 0);
 
 	if ( my $cached = $cache->get($key) ) {
 		$cb->($cached);
 		return;
 	}
 
-	$args->{limit} ||= QOBUZ_DEFAULT_LIMIT;
 	$args->{_ttl}  ||= QOBUZ_EDITORIAL_EXPIRY;
 	$args->{query} ||= $search;
 	$args->{type}  ||= $type if $type && $type =~ /(?:albums|artists|tracks|playlists)/;
@@ -149,15 +151,16 @@ sub search {
 	$self->_get('catalog/search', sub {
 		my $results = shift;
 
-		if ( !$args->{_dontPreCache} ) {
-			$self->_precacheArtistPictures($results->{artists}->{items}) if $results && $results->{artists};
+		# a failed request must not end up in the cache as an empty page
+		if ( $results && !$args->{_dontPreCache} ) {
+			$self->_precacheArtistPictures($results->{artists}->{items}) if $results->{artists};
 
 			$results->{albums}->{items} = _precacheAlbum($results->{albums}->{items}) if $results->{albums};
 
 			$results->{tracks}->{items} = _precacheTracks($results->{tracks}->{items}) if $results->{tracks}->{items};
 		}
 
-		$cache->set($key, $results, 300);
+		$cache->set($key, $results, 300) if $results;
 
 		$cb->($results);
 	}, $args);
