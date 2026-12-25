@@ -144,6 +144,7 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['qobuz', 'playalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz', 'addalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz','recentsearches'],[1, 0, 1, \&_recentSearchesCLI]);
+	Slim::Control::Request::addDispatch(['qobuz', 'favorite', '_action'], [1, 1, 1, \&cliFavorite]);
 
 	# "Local Artwork" requires LMS 7.8+, as it's using its imageproxy.
 	if (CAN_IMAGEPROXY) {
@@ -176,6 +177,25 @@ sub postinitPlugin {
 			require Plugins::Qobuz::HomeExtras;
 		};
 		$log->error("Could not load Qobuz Home Extras: $@") if $@;
+	}
+
+	# "Like" or "Unlike" in the menus of Qobuz tracks in the queue and now-playing.
+	# Versions of Material without customActionFeatures() would show "Like" for
+	# every track, whether it's from Qobuz or not.
+	if ( Slim::Utils::PluginManager->isEnabled('Plugins::MaterialSkin::Plugin') && Plugins::MaterialSkin::Plugin->can('customActionFeatures') ) {
+		Plugins::MaterialSkin::Plugin::registerCustomAction($_, {
+			title      => string('PLUGIN_QOBUZ_LIKE'),
+			icon       => 'favorite_border',
+			filter     => 'qobuz://',
+			state      => ['qobuz', 'favorite', 'state', 'url:$URL'],
+			lmscommand => ['qobuz', 'favorite', 'add', 'url:$URL'],
+			# replaces the above if the state is "active"
+			active     => {
+				title      => string('PLUGIN_QOBUZ_UNLIKE'),
+				icon       => 'favorite',
+				lmscommand => ['qobuz', 'favorite', 'remove', 'url:$URL'],
+			},
+		}) foreach ('queue-track', 'track');
 	}
 
 	if ( Slim::Utils::PluginManager->isEnabled('Plugins::LastMix::Plugin') ) {
@@ -2351,6 +2371,38 @@ sub addRecentSearch {
 	$prefs->set( 'qobuz_recent_search', $list );
 	main::DEBUGLOG && $log->is_debug && $log->debug("--addRecentSearch");
 	return;
+}
+
+# `qobuz favorite add|remove|state url:<track url>`, for the Qobuz favorites of
+# the player's account. `state` replies active:1 if the track is one of them,
+# active:0 if it isn't, and no "active" if Qobuz doesn't tell.
+sub cliFavorite {
+	my $request = shift;
+
+	my $action = $request->getParam('_action');
+	my ($trackId) = Plugins::Qobuz::ProtocolHandler->crackUrl($request->getParam('url'));
+	my $api = getAPIHandler($request->client);
+
+	if ($action eq 'state') {
+		$request->setStatusProcessing();
+
+		$api->getUserFavoriteIds(sub {
+			my $favorites = shift;
+
+			$request->addResult('active', (grep { $_ eq $trackId } @{$favorites->{tracks}}) ? 1 : 0) if $favorites;
+			$request->setStatusDone();
+		});
+		return;
+	}
+
+	if ($action eq 'add') {
+		$api->createFavorite(sub {}, { track_ids => $trackId });
+	}
+	elsif ($action eq 'remove') {
+		$api->deleteFavorite(sub {}, { track_ids => $trackId });
+	}
+
+	$request->setStatusDone();
 }
 
 sub _recentSearchesCLI {
