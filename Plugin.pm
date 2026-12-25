@@ -144,6 +144,8 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['qobuz', 'playalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz', 'addalbum'], [1, 0, 0, \&cliQobuzPlayAlbum]);
 	Slim::Control::Request::addDispatch(['qobuz','recentsearches'],[1, 0, 1, \&_recentSearchesCLI]);
+	Slim::Control::Request::addDispatch(['qobuz_info', 'items', '_index', '_quantity'], [1, 1, 1, \&_trackInfoCLI]);
+	Slim::Control::Request::addDispatch(['qobuz_info', 'playlist', '_method'], [1, 1, 1, \&_trackInfoCLI]);
 
 	# "Local Artwork" requires LMS 7.8+, as it's using its imageproxy.
 	if (CAN_IMAGEPROXY) {
@@ -1810,11 +1812,116 @@ sub _trackItem {
 	}
 
 	$item->{url} = $item->{play} if $item->{play};
+	$item->{itemActions} = {
+		info => {
+			command     => ['qobuz_info', 'items'],
+			fixedParams => { id => $track->{id} },
+		},
+	} if $track->{id};
 	$item->{tracknum} = $track->{track_number};
 	$item->{media_number} = $track->{media_number};
 	$item->{media_count} = $track->{album}->{media_count};
 	$item->{type} = 'audio';
 	return $item;
+}
+
+# The artists and the album of a track from a list. With the type "artist" or "album" the page of one.
+sub _trackInfoCLI {
+	my $request = shift;
+	my $id = $request->getParam('id');
+	my $type = $request->getParam('type') || 'track';
+
+	if (!$id) {
+		$request->setStatusBadParams();
+		return;
+	}
+
+	Slim::Control::XMLBrowser::cliQuery('qobuz_info', sub {
+		my ($client, $cb, $args) = @_;
+
+		if ($type eq 'artist' || $type eq 'album') {
+			my $title = $request->getParam('title');
+
+			# added to the actions of all items below, so these tell which page they belong to
+			my $cbWithQuery = sub {
+				my $feed = shift || { items => [] };
+				$feed->{query} = { type => $type, id => $id, title => $title };
+				$cb->($feed);
+			};
+
+			if ($type eq 'artist') {
+				QobuzArtist($client, $cbWithQuery, $args, { artistId => $id });
+			}
+			else {
+				QobuzGetTracks($client, $cbWithQuery, $args, { album_id => $id, album_title => $title });
+			}
+			return;
+		}
+
+		getAPIHandler($client)->getTrackInfo(sub {
+			$cb->(_trackInfoFeed($client, $id, shift || {}));
+		}, $id);
+	}, $request);
+}
+
+sub _trackInfoFeed {
+	my ($client, $id, $meta) = @_;
+
+	my $url = Plugins::Qobuz::API::Common->getUrl($client, { id => $id, streamable => 1 });
+	my $image = Plugins::Qobuz::API::Common->getImageFromImagesHash($meta->{cover});
+
+	# metadata cached by an older version only has the first artist
+	my $artists = $meta->{artists} || [{ name => $meta->{artist}, id => $meta->{artistId} }];
+
+	# Address these by their own IDs. Their positions change: a search only knows the first artist of
+	# a track, and once its album was opened all of them are listed.
+	my $actions = sub {
+		my ($type, $id, $title, @playMethods) = @_;
+		my $params = sub { { type => $type, id => $id, title => $title } };
+		return {
+			items => { command => ['qobuz_info', 'items'], fixedParams => $params->() },
+			map { $_ => { command => ['qobuz_info', 'playlist', $_], fixedParams => $params->() } } @playMethods,
+		};
+	};
+
+	my $items = [ map { {
+		%{ _artistItem($client, $_, 'withIcon') },
+		label => 'ARTIST',
+		type  => 'link',
+		itemActions => $actions->('artist', $_->{id}, $_->{name}),
+	} } grep { $_->{name} && $_->{id} } @$artists ];
+
+	push @$items, {
+		name  => $meta->{album},
+		label => 'ALBUM',
+		type  => 'playlist',
+		image => $image,
+		url   => \&QobuzGetTracks,
+		passthrough     => [{ album_id => $meta->{albumId}, album_title => $meta->{album} }],
+		itemActions     => $actions->('album', $meta->{albumId}, $meta->{album}, qw(play add insert)),
+		favorites_url   => 'qobuz:album:' . $meta->{albumId},
+		favorites_title => join(' - ', grep { $_ } $meta->{artist}, $meta->{album}),
+		favorites_type  => 'audio',
+	} if $meta->{album} && $meta->{albumId};
+
+	# Squeezebox Touch etc. show this as the track's context menu, and add the entries to play it
+	my $playAction = sub { {
+		command     => ['qobuz_info', 'playlist', shift],
+		fixedParams => { id => $id },
+	} };
+
+	return {
+		name  => $meta->{title},
+		type  => 'audio',
+		url   => $url,
+		play  => $url,
+		image => $image,
+		favorites_title => join(' - ', grep { $_ } $meta->{artist}, $meta->{title}),
+		itemActions => { map { $_ => $playAction->($_) } qw(play add insert) },
+		# added to the actions of all items below, so these tell which track they belong to
+		query => { id => $id },
+		items => $items,
+	};
 }
 
 sub trackInfoMenu {
