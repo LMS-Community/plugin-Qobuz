@@ -250,7 +250,7 @@ sub parseDirectHeaders {
 	my $bitrate     = 750_000;
 	my $contentType = 'flc';
 
-	my $length;
+	my ($length, $total);
 
 	foreach my $header (@headers) {
 		if ( $header =~ /^Content-Length:\s*(.*)/i ) {
@@ -258,7 +258,7 @@ sub parseDirectHeaders {
 		}
 		# allows seeking in flac files, see getSeekData()
 		elsif ( $header =~ /^Content-Range:.*\/+(.*)/i ) {
-			$length = $1;
+			$total = $1;
 		}
 		elsif ( $header =~ /^Content-Type:.*(?:mp3|mpeg)/i ) {
 			$bitrate = MP3_BITRATE;
@@ -280,10 +280,16 @@ sub parseDirectHeaders {
 
 	$song->duration($duration);
 
-	if ($length && $contentType eq 'flc') {
+	# the whole file (Content-Range) goes with the whole duration, what is left (Content-Length) with the time left
+	if ($total && $contentType eq 'flc') {
+		$bitrate = $total*8 / $duration if $duration;
+		$song->bitrate($bitrate) if $bitrate;
+	}
+	elsif ($length && $contentType eq 'flc') {
 		$bitrate = $length*8 / ($duration - $offset) if $duration > $offset;
 		$song->bitrate($bitrate) if $bitrate;
 	}
+	$length = $total if $total;
 
 	if ($client) {
 		$client->currentPlaylistUpdateTime( Time::HiRes::time() );
