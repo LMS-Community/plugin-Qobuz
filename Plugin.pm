@@ -1521,6 +1521,7 @@ sub QobuzGetTracks {
 			};
 
 			$cb->({
+				image => $album->{image},
 				items => $items,
 			}, @_ );
 		}, {
@@ -1685,7 +1686,7 @@ sub _albumItem {
 	if ($album->{id}) {
 		$item->{favorites_url}   = 'qobuz:album:' . $album->{id};
 		$item->{favorites_title} = $artist && $albumName ? "$artist - $albumName" : $albumName || $artist;
-		$item->{favorites_type}  = 'audio';
+		$item->{favorites_type}  = 'playlist';
 	}
 
 	return $item;
