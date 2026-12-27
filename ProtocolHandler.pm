@@ -104,8 +104,16 @@ sub getFormatForURL {
 	return Plugins::Qobuz::API::Common->getStreamingFormat();
 }
 
+sub getFavoriteType {
+	my ($class, $url) = @_;
+
+	my ($type) = $url =~ PAGE_URL_REGEXP;
+	($type) = $url =~ /^qobuz:(\w+):(\w+)$/ if !$type;
+	return $type eq 'album' ? 'playlist' : undef;
+}
+
 sub explodePlaylist {
-	my ( $class, $client, $url, $cb ) = @_;
+	my ( $class, $client, $url, $cb, $browse ) = @_;
 
 	my ($type, $id) = $url =~ PAGE_URL_REGEXP;
 	($type, $id) = $url =~ /^qobuz:(\w+):(\w+)$/ if !($type && $id);
@@ -125,23 +133,38 @@ sub explodePlaylist {
 
 		my $getter = $type eq 'album' ? 'getAlbum' : 'getPlaylistTracks';
 
-		Plugins::Qobuz::Plugin::getAPIHandler($client)->$getter(sub {
-			my $response = shift || [];
+		if ( $getter eq 'getAlbum' && $browse ) {
+			my $items = Plugins::Qobuz::Plugin::QobuzGetTracks(
+				$client,
+				sub {
+					my $items = shift;
+					$cb->($items);
+				},
+				{},
+				{
+					album_id => $id
+				}
+			);
+		}
+		else {
+			Plugins::Qobuz::Plugin::getAPIHandler($client)->$getter(sub {
+				my $response = shift || [];
 
-			my $uris = [];
+				my $uris = [];
 
-			if ($response && ref $response eq 'HASH' && $response->{tracks} && ref $response->{tracks} eq 'HASH') {
-				$uris = {
-					items => [
-						map {
-							Plugins::Qobuz::Plugin::_trackItem($client, $_);
-						} @{$response->{tracks}->{items}}
-					]
-				};
-			}
+				if ($response && ref $response eq 'HASH' && $response->{tracks} && ref $response->{tracks} eq 'HASH') {
+					$uris = {
+						items => [
+							map {
+								Plugins::Qobuz::Plugin::_trackItem($client, $_);
+							} @{$response->{tracks}->{items}}
+						]
+					};
+				}
 
-			$cb->($uris);
-		}, $id);
+				$cb->($uris);
+			}, $id);
+		}
 	}
 	else {
 		$cb->([$url])
