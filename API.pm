@@ -8,6 +8,7 @@ use FindBin qw($Bin);
 
 use JSON::XS qw(decode_json);
 use List::Util qw(min max);
+use POSIX qw(mktime);
 use URI::Escape qw(uri_escape_utf8);
 use Digest::MD5 qw(md5_hex);
 use Scalar::Util qw(blessed);
@@ -326,8 +327,47 @@ sub checkPurchase {
 	});
 }
 
+my @favoriteTypes = qw(albums artists tracks);
+
+# All favorites are several megabytes in pages of 500. Their IDs come quickly in one request, and tell whether anything has
+# changed since.
 sub getUserFavorites {
-	my ($self, $cb, $args) = @_;
+	my ($self, $cb) = @_;
+
+	$self->getUserFavoriteIds(sub {
+		my $ids = shift;
+
+		my $playSamples = $prefs->get('playSamples') || 0;
+		my $version = ref $ids eq 'HASH' && md5_hex(join(',', $playSamples, map { $_, @{ $ids->{$_} || [] } } @favoriteTypes));
+		my $cacheKey = 'qobuz_favorites_' . $self->userId;
+		my $cached = $version && $cache->get($cacheKey);
+
+		return $cb->($cached->{favorites}) if $cached && $cached->{version} eq $version;
+
+		$self->_getAllUserFavorites($ids, sub {
+			my ($favorites, $matches) = @_;
+
+			if ($matches && $playSamples == ($prefs->get('playSamples') || 0)) {
+				$cache->set($cacheKey, { version => $version, favorites => $favorites }, _favoritesExpiry());
+			}
+
+			$cb->($favorites);
+		});
+	});
+}
+
+# Refresh availability and album details on the first visit after 4 am local time.
+sub _favoritesExpiry {
+	my ($hour, $day, $month, $year) = (localtime)[2..5];
+	$day++ if $hour >= 4;
+
+	return mktime(0, 0, 4, $day, $month, $year, 0, 0, -1);
+}
+
+sub _getAllUserFavorites {
+	my ($self, $ids, $cb) = @_;
+
+	my $matches = ref $ids eq 'HASH';
 
 	my $params = {
 		limit      => QOBUZ_USERDATA_LIMIT,
@@ -335,32 +375,30 @@ sub getUserFavorites {
 			my ($favorites) = @_;
 			my $collectedFavorites;
 
-			map {
-				my $offset = $_;
+			foreach my $offset (sort { $a <=> $b } keys %$favorites) {
+				my $page = $favorites->{$offset};
+				$matches &&= $page && _matchesFavoriteIds($page, $offset, $ids);
+				next unless $page;
+
 				if ($collectedFavorites) {
-					foreach my $category (qw(albums artists tracks)) {
-						push @{$collectedFavorites->{$category}->{items}}, @{$favorites->{$offset}->{$category}->{items}};
+					foreach my $category (@favoriteTypes) {
+						push @{$collectedFavorites->{$category}->{items}}, @{$page->{$category}->{items}};
 					}
 				}
 				else {
-					$collectedFavorites = $favorites->{$offset};
+					$collectedFavorites = $page;
 				}
-			} sort {
-				$a <=> $b
-			} keys %$favorites;
+			}
 
 			return $collectedFavorites;
 		},
 		_maxKey   => sub {
 			my ($favorites) = @_;
-			return max($favorites->{albums}->{total}, $favorites->{artists}->{total}, $favorites->{tracks}->{total});
+			return max(map { $favorites->{$_}->{total} } @favoriteTypes);
 		},
-		_ttl       => QOBUZ_USER_DATA_EXPIRY,
+		_nocache   => 1,
 		_use_token => 1,
 	};
-	foreach (keys %$args) {
-		$params->{$_} = $args->{$_};
-	}
 
 	$self->_pagingGet('favorite/getUserFavorites', sub {
 		my ($favorites) = @_;
@@ -368,8 +406,27 @@ sub getUserFavorites {
 		$favorites->{albums}->{items} = _precacheAlbum($favorites->{albums}->{items}) if $favorites->{albums};
 		$favorites->{tracks}->{items} = _precacheTracks($favorites->{tracks}->{items}) if $favorites->{tracks};
 
-		$cb->($favorites);
+		$cb->($favorites, $matches);
 	}, $params);
+}
+
+# A like between requests can shift a whole page. Check the IDs before filtering out unplayable items.
+sub _matchesFavoriteIds {
+	my ($page, $offset, $ids) = @_;
+
+	foreach my $type (@favoriteTypes) {
+		my $expected = $ids->{$type};
+		my $items = $page->{$type}->{items};
+		return 0 unless ref $expected eq 'ARRAY' && ref $items eq 'ARRAY';
+		return 0 unless $page->{$type}->{total} == @$expected;
+		return 0 unless @$items == min(QOBUZ_LIMIT, max(0, @$expected - $offset));
+
+		for my $i (0 .. $#$items) {
+			return 0 if $items->[$i]->{id} ne $expected->[$offset + $i];
+		}
+	}
+
+	return 1;
 }
 
 sub getUserFavoriteIds {
@@ -423,7 +480,6 @@ sub createFavorite {
 
 	$self->_get('favorite/create', sub {
 		$cb->(shift);
-		$self->getUserFavorites( sub{}, { _cacheAction => QOBUZ_DELETE_CACHE } );
 		$self->getUserFavoriteIds( sub{}, { _cacheAction => QOBUZ_DELETE_CACHE } );
 		$self->getUserFavoriteStatus( sub{}, { type => 'album', item_id => $args->{album_ids}, _cacheAction => QOBUZ_DELETE_CACHE } ) if $args->{album_ids};
 		$self->getUserFavoriteStatus( sub{}, { type => 'artist', item_id => $args->{artist_ids}, _cacheAction => QOBUZ_DELETE_CACHE } ) if $args->{artist_ids};
@@ -444,7 +500,6 @@ sub deleteFavorite {
 
 	$self->_get('favorite/delete', sub {
 		$cb->(shift);
-		$self->getUserFavorites( sub{}, { _cacheAction => QOBUZ_DELETE_CACHE } );
 		$self->getUserFavoriteIds( sub{}, { _cacheAction => QOBUZ_DELETE_CACHE } );
 		$self->getUserFavoriteStatus( sub{}, { type => 'album', item_id => $args->{album_ids}, _cacheAction => QOBUZ_DELETE_CACHE } ) if $args->{album_ids};
 		$self->getUserFavoriteStatus( sub{}, { type => 'artist', item_id => $args->{artist_ids}, _cacheAction => QOBUZ_DELETE_CACHE } ) if $args->{artist_ids};
