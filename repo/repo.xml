@@ -1,15 +1,15 @@
 <?xml version='1.0' standalone='yes'?>
 <extensions>
   <plugins>
-    <plugin minTarget="7.9" maxTarget="*" name="Qobuz" version="3.7.5.2">
-      <sha>68c1faddbfacdb337cbc1aecfb9034ebe0e137ae</sha>
-      <category>musicservices</category>
-      <link>https://github.com/wawa79/plugin-Qobuz</link>
-      <icon>https://raw.githubusercontent.com/wawa79/plugin-Qobuz/qobuz-patches/HTML/EN/plugins/Qobuz/html/images/icon.png</icon>
-      <title lang="EN">Qobuz</title>
+    <plugin maxTarget="*" version="3.7.6.1" minTarget="7.9" name="Qobuz">
       <creator>Pierre Beck / Michael Herger / darrell / SamY / sveninndh</creator>
+      <category>musicservices</category>
+      <title lang="EN">Qobuz</title>
       <desc lang="EN">Stream Qobuz to your Squeezebox.</desc>
-      <url>https://github.com/wawa79/plugin-Qobuz/releases/download/3.7.5.2/Qobuz.zip</url>
+      <link>https://github.com/wawa79/plugin-Qobuz</link>
+      <url>https://github.com/wawa79/plugin-Qobuz/releases/download/3.7.6.1/Qobuz.zip</url>
+      <sha>104586dd8a85489896dc87e62ff58fe63b5b5be4</sha>
+      <icon>https://raw.githubusercontent.com/wawa79/plugin-Qobuz/qobuz-patches/HTML/EN/plugins/Qobuz/html/images/icon.png</icon>
     </plugin>
   </plugins>
 </extensions>
