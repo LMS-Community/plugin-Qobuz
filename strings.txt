@@ -642,3 +642,10 @@ PLUGIN_QOBUZ_IMPORT_WORKS_DESC
 	FR	Importer le tag Qobuz Work (œuvre)
 	NL	Qobuz Compositie-tag importeren
 	ES	Importar etiqueta de trabajo Qobuz
+	
+PLUGIN_QOBUZ_ALL_PLAYLISTS
+	DE	Alle Wiedergabelisten
+	EN	All Playlists
+	FR	Toutes les listes de lecture
+	NL	Alle afspeellijsten
+	ES	Todas las listas de reproducción
